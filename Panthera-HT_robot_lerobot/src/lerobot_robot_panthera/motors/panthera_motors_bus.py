@@ -110,7 +110,7 @@ class PantheraMotorsBus(MotorsBus):
         self.target_torques = np.zeros(num_motors)
         
         # Initial read with delay to allow connection stabilization
-        time.sleep(1.0)
+        time.sleep(2.0)
         self.robot.send_get_motor_state_cmd()
         self.robot.motor_send_cmd()
         

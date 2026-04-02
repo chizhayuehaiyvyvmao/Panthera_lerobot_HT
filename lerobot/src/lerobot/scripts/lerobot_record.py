@@ -214,8 +214,15 @@ class RecordConfig:
             self.policy = PreTrainedConfig.from_pretrained(policy_path, cli_overrides=cli_overrides)
             self.policy.pretrained_path = policy_path
 
+        # ==================== 修改：允许无 teleop/policy 模式（手动示教） ====================
+        # 原代码：
+        # if self.teleop is None and self.policy is None:
+        #     raise ValueError("Choose a policy, a teleoperator or both to control the robot")
+
+        # 新代码：允许无 teleop/policy 的手动示教模式
         if self.teleop is None and self.policy is None:
-            raise ValueError("Choose a policy, a teleoperator or both to control the robot")
+            logging.info("未指定 teleop 或 policy，将使用示教模式（记录机器人当前状态）")
+        # ==================== 修改结束 ====================
 
     @classmethod
     def __get_path_fields__(cls) -> list[str]:
@@ -356,6 +363,14 @@ def record_loop(
             base_action = robot._from_keyboard_to_base_action(keyboard_action)
             act = {**arm_action, **base_action} if len(base_action) > 0 else arm_action
             act_processed_teleop = teleop_action_processor((act, obs))
+
+        # ==================== 新增：手动示教模式分支 ====================
+        elif policy is None and teleop is None:
+            # 手动示教模式：使用当前关节位置作为动作（只保留 .pos 键，过滤相机帧）
+            act = {k: v for k, v in obs.items() if k.endswith(".pos")}
+            act_processed_teleop = teleop_action_processor((act, obs))
+        # ==================== 新增结束 ====================
+
         else:
             logging.info(
                 "No policy or teleoperator provided, skipping action generation."
@@ -468,8 +483,38 @@ def record(cfg: RecordConfig) -> LeRobotDataset:
             )
 
         robot.connect()
+
         if teleop is not None:
+            # 等待从臂串口稳定后再连接主臂，避免 CANboard Connection disconnected 错误
+            time.sleep(2.0)
             teleop.connect()
+
+        # ==================== 新增：移动到初始位置 ====================
+        # 在录制开始前，自动移动到固定的初始位置
+        # 先移动 Leader（主臂），再移动 Follower（从臂）
+        if teleop is not None and hasattr(teleop, 'move_to_initial_position'):
+            logging.info("正在平滑移动 Leader（主臂）到初始位置...")
+            teleop.move_to_initial_position(duration_s=5.0)  # 5秒平滑移动
+            logging.info("✓ Leader 已到达初始位置")
+
+        if hasattr(robot, 'move_to_initial_position'):
+            logging.info("正在平滑移动 Follower（从臂）到初始位置...")
+            robot.move_to_initial_position(duration_s=5.0)  # 5秒平滑移动
+            logging.info("✓ Follower 已到达初始位置")
+            # 等待2秒，确保从臂完全稳定在初始位置
+            logging.info("等待从臂稳定...")
+            time.sleep(2.0)
+        # ==================== 新增结束 ====================
+
+        # ==================== 新增：启用示教模式 ====================
+        # 如果没有 teleop 和 policy，启用机器人的示教模式
+        if cfg.teleop is None and cfg.policy is None:
+            if hasattr(robot, 'enable_teaching_mode'):
+                robot.enable_teaching_mode()
+                logging.info("✓ 已启用机器人示教模式：可以手动移动机器人进行数据采集")
+            else:
+                logging.warning("⚠ 机器人不支持示教模式，但将尝试记录当前状态")
+        # ==================== 新增结束 ====================
 
         listener, events = init_keyboard_listener()
 
@@ -500,18 +545,31 @@ def record(cfg: RecordConfig) -> LeRobotDataset:
                     (recorded_episodes < cfg.dataset.num_episodes - 1) or events["rerecord_episode"]
                 ):
                     log_say("Reset the environment", cfg.play_sounds)
-                    record_loop(
-                        robot=robot,
-                        events=events,
-                        fps=cfg.dataset.fps,
-                        teleop_action_processor=teleop_action_processor,
-                        robot_action_processor=robot_action_processor,
-                        robot_observation_processor=robot_observation_processor,
-                        teleop=teleop,
-                        control_time_s=cfg.dataset.reset_time_s,
-                        single_task=cfg.dataset.single_task,
-                        display_data=cfg.display_data,
-                    )
+
+                    # ==================== 新增：在 Reset 环境阶段回到初始位置并保持 ====================
+                    # 先移动 Leader（主臂），再移动 Follower（从臂）到初始位置
+                    if teleop is not None and hasattr(teleop, 'move_to_initial_position'):
+                        logging.info("正在回到初始位置（Leader 主臂）...")
+                        teleop.move_to_initial_position(duration_s=5.0)
+                        logging.info("✓ Leader 已回到初始位置")
+
+                    if hasattr(robot, 'move_to_initial_position'):
+                        logging.info("正在回到初始位置（Follower 从臂）...")
+                        robot.move_to_initial_position(duration_s=5.0)
+                        logging.info("✓ Follower 已回到初始位置")
+                        # 等待2秒，确保从臂完全稳定在初始位置
+                        logging.info("等待从臂稳定...")
+                        time.sleep(2.0)
+
+                    # 等待下一个 episode 开始（已回到初始位置，无需保持控制）
+                    logging.info(f"已回到初始位置，等待 {cfg.dataset.reset_time_s} 秒后开始下一个 episode...")
+                    wait_start = time.time()
+                    while time.time() - wait_start < cfg.dataset.reset_time_s:
+                        if events["stop_recording"] or events["exit_early"]:
+                            break
+                        time.sleep(0.02)
+                    events["exit_early"] = False
+                    # ==================== 新增结束 ====================
 
                 if events["rerecord_episode"]:
                     log_say("Re-record episode", cfg.play_sounds)
@@ -527,6 +585,20 @@ def record(cfg: RecordConfig) -> LeRobotDataset:
 
         if dataset:
             dataset.finalize()
+
+        # ==================== 新增：录制结束后回零位 ====================
+        logging.info("录制完成，正在回零位...")
+        try:
+            if robot.is_connected and hasattr(robot, 'move_to_zero_position'):
+                robot.move_to_zero_position(duration_s=5.0)
+                logging.info("✓ Follower 已回零位")
+
+            if teleop and teleop.is_connected and hasattr(teleop, 'move_to_zero_position'):
+                teleop.move_to_zero_position(duration_s=5.0)
+                logging.info("✓ Leader 已回零位")
+        except Exception as e:
+            logging.warning(f"回零位失败: {e}")
+        # ==================== 新增结束 ====================
 
         if robot.is_connected:
             robot.disconnect()

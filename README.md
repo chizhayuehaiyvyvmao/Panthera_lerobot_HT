@@ -1,84 +1,210 @@
-# Panthera-HT LeRobot 项目
+# Panthera-HT LeRobot Integration 🤖
 
-本项目包含 Panthera-HT 机器人与 LeRobot 框架的集成开发环境。
+[![en](https://img.shields.io/badge/lang-English-blue.svg)](#english) [![中文](https://img.shields.io/badge/lang-简体中文-brown.svg)](#中文)
 
-## 目录结构
+<div id="中文"></div>
 
-本目录包含以下三个主要文件夹：
+## 中文
+
+Panthera-HT 机器人与 LeRobot 框架的集成项目，支持模仿学习、数据采集和机器人学习算法。
+
+### ✨ 主要特性
+
+- **LeRobot 框架集成**：完整的机器人学习和控制功能
+- **数据采集工具**：支持轨迹记录和数据集管理
+- **模型训练**：模仿学习算法和评估工具
+- **Panthera-HT 适配**：专为 Panthera-HT 六轴机械臂优化的接口
+
+---
+
+## 📁 项目结构
 
 ### 📁 lerobot
-LeRobot 框架的核心代码库，提供机器人学习和控制的基础功能。这是一个完整的 LeRobot 框架实现，包含：
+LeRobot 框架核心库，提供：
 - 机器人控制算法
 - 数据采集工具
 - 模型训练框架
 - 示例代码和文档
 
 ### 📁 Panthera-HT_robot_lerobot
-Panthera-HT 机器人与 LeRobot 框架的集成包，实现了 Panthera-HT 机器人在 LeRobot 框架下的接口适配。
+Panthera-HT 与 LeRobot 的接口适配层：
 
 ```
 Panthera-HT_robot_lerobot/
-├── docs/                           # 文档目录
-│   ├── README.md                  # 项目说明文档
+├── docs/                           # 文档
+│   ├── README.md                  # 项目说明
 │   └── Panthera_LeRobot_Integration_Guide.md  # 集成指南
 ├── src/                            # 源代码
-│   └── lerobot_robot_panthera/    # Panthera 机器人接口实现
-└── pyproject.toml                  # Python 项目配置
+│   └── lerobot_robot_panthera/    # 接口实现
+└── pyproject.toml                  # 项目配置
 ```
 
-**📖 重要文档：**
-- [集成指南](Panthera-HT_robot_lerobot/docs/Panthera_LeRobot_Integration_Guide.md) - 详细的集成步骤和使用说明
-- [项目说明](Panthera-HT_robot_lerobot/docs/README.md) - 项目概述和快速开始
+**📖 文档：**
+- [集成指南](Panthera-HT_robot_lerobot/docs/Panthera_LeRobot_Integration_Guide.md) - 详细集成步骤
+- [项目说明](Panthera-HT_robot_lerobot/docs/README.md) - 快速开始
 
 ### 📁 Panthera-HT_lerobot_dataset
-数据集目录，包含用于训练和评估的机器人数据。
+训练和评估数据集：
 
 ```
 Panthera-HT_lerobot_dataset/
-├── Data Collection Dataset/        # 数据采集数据集
-└── Model evaluation dataset/       # 模型评估数据集
+├── Data Collection Dataset/        # 数据采集
+└── Model evaluation dataset/       # 模型评估
 ```
 
-## 快速开始
+---
 
-### 环境准备
+## 🚀 快速开始
 
-1. 确保已安装 Python 3.9 或更高版本
-2. 安装 LeRobot 框架依赖（参考 `lerobot` 目录中的文档）
-3. 安装 Panthera-HT 机器人集成包
+### 前置要求
 
-### 获取 Panthera-HT_SDK
+- Python 3.9+
+- Panthera-HT SDK（需与本项目并行安装）
 
-本项目需要配合 Panthera-HT_SDK 使用。SDK 应放置在与本目录（Panthera-HT_lerobot）并行的位置。
+### 安装步骤
 
-如果您的环境中还没有 `Panthera-HT_SDK` 文件夹，请从 Git 仓库克隆：
+**1. 安装 Panthera-HT SDK**
+
+SDK 应与本项目并行放置：
 
 ```bash
-# 进入上级目录（Panthera-HT_LeRobot）
 cd ..
-
-# 克隆 SDK（与 Panthera-HT_lerobot 并行）
-git clone <Panthera-HT_SDK仓库地址> Panthera-HT_SDK
+git clone https://github.com/HighTorque-Robotics/Panthera-HT_SDK.git
 ```
 
-预期的目录结构：
+目录结构：
 ```
-Panthera-HT_LeRobot/
-├── Panthera-HT_lerobot/    # 本目录
-└── Panthera-HT_SDK/         # SDK 目录（需要克隆）
+Panthera-HT/
+├── Panthera-HT_lerobot/    # 本项目
+└── Panthera-HT_SDK/         # SDK
 ```
 
-### 使用指南
+**2. 安装依赖**
 
-1. 首先确保已安装 `Panthera-HT_SDK`
-2. 查看 SDK 示例脚本了解基本的机器人控制方法
-3. 阅读 LeRobot 框架文档，了解基本概念和使用方法
-4. 查看 Panthera-HT 集成文档：
-   - [Panthera_LeRobot_Integration_Guide.md](Panthera-HT_robot_lerobot/docs/Panthera_LeRobot_Integration_Guide.md) - 详细的集成指南
-   - [README.md](Panthera-HT_robot_lerobot/docs/README.md) - 项目说明文档
-5. 使用数据集进行模型训练和评估
-6. 开始使用 LeRobot 框架进行机器人学习和控制
+```bash
+cd Panthera-HT_lerobot
+pip install -e lerobot
+pip install -e Panthera-HT_robot_lerobot
+```
 
-## 联系与支持
+**3. 开始使用**
 
-如有问题，请参考各子目录中的文档或联系项目维护者。
+查看集成文档：
+- [集成指南](Panthera-HT_robot_lerobot/docs/Panthera_LeRobot_Integration_Guide.md)
+- [项目说明](Panthera-HT_robot_lerobot/docs/README.md)
+
+---
+
+## 🔗 相关仓库
+
+| 仓库 | 说明 |
+|------|------|
+| [Panthera-HT_Main](https://github.com/HighTorque-Robotics/Panthera-HT_Main) | 主项目仓库 |
+| [Panthera-HT_SDK](https://github.com/HighTorque-Robotics/Panthera-HT_SDK) | SDK 开发包 |
+| [Panthera-HT_Model](https://github.com/HighTorque-Robotics/Panthera-HT_Model) | 机械设计文件 |
+| [Panthera-HT_ROS2](https://github.com/HighTorque-Robotics/Panthera-HT-ROS2) | ROS2 支持 |
+
+---
+
+## 🎬 视频演示
+
+- [LeRobot 数据集模仿学习](https://www.bilibili.com/video/BV1GLi1BqETz/)
+
+---
+
+## 📝 许可证
+
+本项目采用 [MIT 许可证](LICENSE)。
+
+---
+
+[![中文](https://img.shields.io/badge/lang-简体中文-brown.svg)](#中文) [![en](https://img.shields.io/badge/lang-English-blue.svg)](#english)
+
+<div id="english"></div>
+
+## English
+
+Panthera-HT robot integration with LeRobot framework for imitation learning, data collection, and robot learning algorithms.
+
+### ✨ Key Features
+
+- **LeRobot Integration**: Complete robot learning and control
+- **Data Collection**: Trajectory recording and dataset management
+- **Model Training**: Imitation learning algorithms and evaluation
+- **Panthera-HT Adapter**: Optimized interface for Panthera-HT 6-axis arm
+
+---
+
+## 📁 Project Structure
+
+### 📁 lerobot
+LeRobot framework core library
+
+### 📁 Panthera-HT_robot_lerobot
+Interface adapter for Panthera-HT
+
+**📖 Documentation:**
+- [Integration Guide](Panthera-HT_robot_lerobot/docs/Panthera_LeRobot_Integration_Guide.md)
+- [Project README](Panthera-HT_robot_lerobot/docs/README.md)
+
+### 📁 Panthera-HT_lerobot_dataset
+Training and evaluation datasets
+
+---
+
+## 🚀 Quick Start
+
+### Prerequisites
+
+- Python 3.9+
+- Panthera-HT SDK (parallel installation required)
+
+### Installation
+
+**1. Install Panthera-HT SDK**
+
+```bash
+cd ..
+git clone https://github.com/HighTorque-Robotics/Panthera-HT_SDK.git
+```
+
+**2. Install Dependencies**
+
+```bash
+cd Panthera-HT_lerobot
+pip install -e lerobot
+pip install -e Panthera-HT_robot_lerobot
+```
+
+**3. Get Started**
+
+See integration documentation for details.
+
+---
+
+## 🔗 Related Repositories
+
+| Repository | Description |
+|------------|-------------|
+| [Panthera-HT_Main](https://github.com/HighTorque-Robotics/Panthera-HT_Main) | Main project |
+| [Panthera-HT_SDK](https://github.com/HighTorque-Robotics/Panthera-HT_SDK) | SDK package |
+| [Panthera-HT_Model](https://github.com/HighTorque-Robotics/Panthera-HT_Model) | Mechanical design |
+| [Panthera-HT_ROS2](https://github.com/HighTorque-Robotics/Panthera-HT-ROS2) | ROS2 support |
+
+---
+
+## 🎬 Videos
+
+- [LeRobot Dataset Imitation Learning](https://www.bilibili.com/video/BV1GLi1BqETz/)
+
+---
+
+## 📝 License
+
+Licensed under the [MIT License](LICENSE).
+
+---
+
+<div align="center">
+  <strong>Built with ❤️ by HighTorque Robotics</strong>
+</div>

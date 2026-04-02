@@ -6,8 +6,11 @@
 
 ## 目录
 
+- [环境安装](#环境安装)
 - [快速开始](#快速开始)
   - [数据采集](#数据采集)
+    - [方式1：主从模式（双臂）](#方式1主从模式双臂)
+    - [方式2：手动示教模式（单臂）](#方式2手动示教模式单臂)
   - [模型训练](#模型训练)
   - [模型评估](#模型评估)
   - [数据可视化](#数据可视化)
@@ -15,6 +18,57 @@
 - [数据集结构说明](#数据集结构说明)
 - [常见问题](#常见问题)
 - [相机配置](#相机配置)
+
+---
+
+## 环境安装
+
+### 1. 创建 Conda 环境（推荐）
+
+```bash
+# 创建 Python 3.10 环境
+conda create -n lerobot python=3.10
+conda activate lerobot
+```
+
+### 2. 安装 LeRobot 核心包
+
+```bash
+cd ~/Panthera-HT_LeRobot/Panthera-HT_lerobot/lerobot
+pip install -e . -i https://pypi.tuna.tsinghua.edu.cn/simple
+```
+
+### 3. 安装 Panthera-HT 机器人适配包
+
+```bash
+cd ~/Panthera-HT_LeRobot/Panthera-HT_lerobot/Panthera-HT_robot_lerobot
+pip install -e . -i https://pypi.tuna.tsinghua.edu.cn/simple
+```
+
+### 4. 安装依赖库
+
+```bash
+# 键盘控制库
+pip install pynput -i https://pypi.tuna.tsinghua.edu.cn/simple
+
+# 机器人动力学库（用于重力补偿）
+pip install pin -i https://pypi.tuna.tsinghua.edu.cn/simple
+
+# RealSense 相机驱动
+pip install pyrealsense2 -i https://pypi.tuna.tsinghua.edu.cn/simple
+# 或使用 conda
+# conda install -c conda-forge pyrealsense2
+```
+
+### 5. 验证安装
+
+```bash
+# 查找相机
+lerobot-find-cameras realsense
+
+# 查看帮助
+python lerobot_record.py --help
+```
 
 ---
 
@@ -29,29 +83,38 @@ cd Panthera-HT_lerobot/lerobot/src/lerobot/scripts
 
 ### 数据采集
 
-采集机器人遥操作数据集：
+LeRobot Panthera-HT 支持三种数据采集方式：
+
+#### 方式1：单臂主从模式
+
+**适用场景**：有两条 Panthera 机器人臂（1个 Leader + 1个 Follower）
+
+**工作原理**：
+- Leader 臂：人工操作，提供演示动作
+- Follower 臂：跟随 Leader 的动作并记录数据
+
+**命令：**
 
 ```bash
 python lerobot_record.py \
   --robot.type=panthera_follower \
   --teleop.type=panthera_leader \
-  --dataset.repo_id=local/panthera_gaoqing_test \
-  --dataset.single_task="gaoqing_test" \
-  --dataset.num_episodes=2 \
+  --dataset.repo_id=local/panthera_test_3_21_0 \
+  --dataset.single_task="single_arm_task" \
+  --dataset.num_episodes=50 \
   --dataset.push_to_hub=false \
   --display_data=false \
-  --dataset.episode_time_s=10 \
+  --dataset.episode_time_s=70 \
   --play_sounds=false
 ```
 
 **参数说明：**
-- `--robot.type`: 机器人类型（follower 为执行端）
-- `--teleop.type`: 遥操作类型（leader 为主控端）
+- `--robot.type=panthera_follower`: 单臂模式
+- `--teleop.type=panthera_leader`: 主控端 ⚠️ **主从模式必须有此参数**
 - `--dataset.repo_id`: 数据集保存位置
 - `--dataset.single_task`: 任务名称
 - `--dataset.num_episodes`: 采集的回合数
 - `--dataset.episode_time_s`: 每回合时长（秒）
-- `--dataset.reset_time_s`: 录制间隙时长（默认60秒，可根据需要调整）
 
 **录制行为说明：**
 
@@ -64,11 +127,122 @@ python lerobot_record.py \
    - 系统显示"退出位置保持模式"
    - 从臂恢复正常跟随主臂
 
-**位置保持技术细节：**
-- 使用经过验证的 PD 控制参数（Kp: [4.0, 10.0, 10.0, 2.0, 2.0, 1.0, 3.0], Kd: [0.5, 0.8, 0.8, 0.2, 0.2, 0.1, 0.3]）
-- 结合重力补偿和摩擦补偿，确保稳定性
-- 控制频率：200Hz
-- 自动捕获录制结束时的位置并保持
+---
+
+#### 方式2：单臂手动示教模式
+
+**适用场景**：只有一条 Panthera 机器人臂
+
+**工作原理**：
+- 机器人进入示教模式（只有重力补偿，零刚度）
+- 人直接手动移动机器人臂
+- 系统记录机器人的位置和相机图像
+
+**命令：**
+
+```bash
+python lerobot_record.py \
+  --robot.type=panthera_follower \
+  --dataset.repo_id=local/panthera_teaching_test2 \
+  --dataset.single_task="teaching_task" \
+  --dataset.num_episodes=20 \
+  --dataset.episode_time_s=20 \
+  --dataset.push_to_hub=false \
+  --display_data=false \
+  --play_sounds=false
+```
+
+**⚠️ 关键区别：没有 `--teleop.type` 参数！**
+
+---
+
+#### 方式3：双臂协同手动示教模式
+
+**适用场景**：有两条 Panthera 机器人臂，用于双臂协同任务训练
+
+**工作原理**：
+- 两条机器人臂同时进入示教模式（只有重力补偿）
+- 人直接手动移动两条机器人臂
+- 系统同时记录两条臂的位置和相机图像
+- 用于训练双臂协同操作任务
+
+**相机要求：**
+- 左臂手腕相机 (D405: 352122272797)
+- 右臂手腕相机 (D405: 352122273105)
+- 顶部俯视相机 (D435: 408322072614) ⚠️ **必须**
+
+**命令：**
+
+```bash
+python lerobot_record.py \
+  --robot.type=panthera_dual_follower \
+  --dataset.repo_id=local/dual_arm_teaching \
+  --dataset.single_task="dual_arm_task" \
+  --dataset.num_episodes=20 \
+  --dataset.episode_time_s=30 \
+  --dataset.push_to_hub=false \
+  --display_data=false \
+  --play_sounds=false
+```
+
+**⚠️ 关键区别：**
+- 使用 `--robot.type=panthera_dual_follower`
+- **没有** `--teleop.type` 参数（手动示教模式）
+
+**优势：**
+- ✅ 适合双臂协同操作任务（如双手抓取、协同搬运）
+- ✅ 可以同时控制两条臂的动作
+- ✅ 操作更直观（直接移动机器人）
+
+---
+
+#### 如何在三种模式之间切换
+
+**切换非常简单，只需修改命令参数：**
+
+**1. 单臂主从模式（2条臂，Leader控制）：**
+```bash
+python lerobot_record.py \
+  --robot.type=panthera_follower \
+  --teleop.type=panthera_leader \
+  --dataset.repo_id=local/your_dataset \
+  ...
+```
+
+**2. 单臂手动示教模式（1条臂，手动拖动）：**
+```bash
+python lerobot_record.py \
+  --robot.type=panthera_follower \
+  # 不加 --teleop.type 参数
+  --dataset.repo_id=local/your_dataset \
+  ...
+```
+
+**3. 双臂协同手动示教模式（2条臂，手动拖动）：**
+```bash
+python lerobot_record.py \
+  --robot.type=panthera_dual_follower \
+  # 不加 --teleop.type 参数
+  --dataset.repo_id=local/your_dataset \
+  ...
+```
+
+**关键点：**
+- ✅ `panthera_follower` + `panthera_leader` → 单臂主从模式（2条臂）
+- ✅ `panthera_follower` 无 `--teleop.type` → 单臂手动示教（1条臂）
+- ✅ `panthera_dual_follower` 无 `--teleop.type` → 双臂协同手动示教（2条臂，需顶视相机）
+
+**推理阶段（两种模式都一样）：**
+
+无论使用哪种方式采集数据，推理时的命令都相同：
+
+```bash
+python lerobot_record.py \
+  --robot.type=panthera_follower \
+  --policy.path=outputs/train/your_model/checkpoints/001000/pretrained_model \
+  --dataset.repo_id=local/eval_test \
+  --dataset.num_episodes=1
+```
 
 ### 模型训练
 
@@ -76,20 +250,26 @@ python lerobot_record.py \
 
 ```bash
 python lerobot_train.py \
-  --dataset.repo_id=local/panthera_gaoqing_test \
+  --dataset.repo_id=local/panthera_test_3_16_0 \
   --policy.type=act \
   --policy.n_obs_steps=1 \
   --policy.n_action_steps=50 \
-  --policy.chunk_size=100 \
+  --policy.chunk_size=50 \
+  --policy.use_vae=true \
+  --policy.kl_weight=10.0 \
+  --policy.optimizer_lr=1e-4 \
+  --policy.dropout=0.1 \
+  --dataset.image_transforms.enable=true \
+  --dataset.image_transforms.max_num_transforms=3 \
+  --dataset.image_transforms.random_order=false \
   --policy.push_to_hub=false \
-  --output_dir=outputs/train/panthera_gaoqing_test \
-  --wandb.enable=true \
-  --wandb.project="lerobot panthera-HT" \
-  --wandb.notes="在公司录制的数据进行训练" \
+  --output_dir=outputs/train/panthera_test_3_16_3\
+  --wandb.enable=false \
   --batch_size=4 \
-  --steps=1000 \
-  --save_freq=1000 \
+  --steps=5000 \
+  --save_freq=5000 \
   --log_freq=100
+
 ```
 
 #### 2. Diffusion Policy
@@ -142,6 +322,28 @@ python lerobot_train.py \
   --log_freq=100
 ```
 
+#### 5. PI0 (Vision-Language Policy)
+
+```bash
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python lerobot_train.py \
+  --dataset.repo_id=local/panthera_test_3_16_0 \
+  --policy.type=pi0 \
+  --policy.push_to_hub=false \
+  --policy.paligemma_variant=gemma_300m \
+  --policy.action_expert_variant=gemma_300m \
+  --policy.gradient_checkpointing=true \
+  --policy.dtype=bfloat16 \
+  --policy.chunk_size=50 \
+  --policy.n_action_steps=25 \
+  --policy.image_resolution="[224,224]" \
+  --batch_size=4 \
+  --steps=150000 \
+  --save_freq=10000 \
+  --eval_freq=10000 \
+  --output_dir=outputs/train/panthera_pi0_optimized_3_16_3 \
+  2>&1 | tee training_pi0_optimized.log
+```
+
 **训练参数说明：**
 - `--policy.type`: 训练算法类型
 - `--batch_size`: 批次大小
@@ -152,16 +354,16 @@ python lerobot_train.py \
 
 ### 模型评估
 
-使用训练好的模型进行评估：
+使用训练好的模型进行推理评估：
 
 ```bash
 python lerobot_record.py \
   --robot.type=panthera_follower \
-  --policy.path=outputs/train/panthera_gaoqing_test/checkpoints/001000/pretrained_model \
-  --dataset.repo_id=local/eval_gaoqing_test \
+  --policy.path=outputs/train/panthera_test_3_16_3/checkpoints/005000/pretrained_model \
+  --dataset.repo_id=local/eval_panthera_test_3_16_6 \
   --dataset.single_task="gaoqing_test" \
-  --dataset.num_episodes=1 \
-  --dataset.episode_time_s=5 \
+  --dataset.num_episodes=20 \
+  --dataset.episode_time_s=60 \
   --dataset.push_to_hub=false \
   --display_data=false \
   --play_sounds=false
@@ -169,6 +371,7 @@ python lerobot_record.py \
 
 **参数说明：**
 - `--policy.path`: 训练好的模型路径
+- `--dataset.repo_id`: 评估结果保存位置
 - 其他参数与数据采集类似
 
 ### 数据可视化
@@ -177,8 +380,8 @@ python lerobot_record.py \
 
 ```bash
 python lerobot_dataset_viz.py \
-  --repo-id local/panthera_gaoqing_test \
-  --episode-index 1 \
+  --repo-id local/panthera_test_3_21_0 \
+  --episode-index 0 \
   --batch-size 8 \
   --output-dir ./viz_output
 ```

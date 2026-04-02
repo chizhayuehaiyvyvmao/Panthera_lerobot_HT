@@ -68,12 +68,11 @@ class PantheraLeader(Teleoperator):
         if not os.path.isabs(param_path):  # 如果不是绝对路径
             if not os.path.exists(param_path):  # 如果相对路径不存在
                 # 尝试从Panthera SDK目录查找配置文件
-                # __file__ is the current file path
+                # __file__ 为当前文件的路径
                 curr_file = os.path.abspath(__file__)
-                # /home/sunteng/桌面/Panthera-HT_LeRobot/Panthera-HT_lerobot/Panthera-HT_robot_lerobot/src/lerobot_robot_panthera/panthera_leader.py
-                # Go up 5 levels: panthera_leader.py -> lerobot_robot_panthera -> src -> Panthera-HT_robot_lerobot -> Panthera-HT_lerobot -> Panthera-HT_LeRobot
+                # 向上 5 级：panthera_leader.py -> lerobot_robot_panthera -> src -> Panthera-HT_robot_lerobot -> Panthera-HT_lerobot -> 顶层目录
                 panthera_ht_lerobot = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(curr_file)))))
-                # Now go to Panthera-HT_SDK/panthera_python
+                # 进入 Panthera-HT_SDK/panthera_python 目录
                 panthera_sdk_path = os.path.join(panthera_ht_lerobot, "Panthera-HT_SDK", "panthera_python", param_path)
                 logger.info(f"查找配置文件: {panthera_sdk_path}")
                 if os.path.exists(panthera_sdk_path):  # 如果路径存在，则使用它
@@ -223,32 +222,39 @@ class PantheraLeader(Teleoperator):
                 # 建立夹爪的映射关系（不需要再 append，因为 __init__ 中已经添加了）
                 self.motor_map_inv[gripper_name] = m_name
                 self.motor_map[m_name] = gripper_name
-                
+
         # ============================== 启动补偿线程 ==============================
         self._stop_event.clear()  # 清除停止事件（确保线程可以启动）
         # 创建后台线程，daemon=True表示主线程退出时自动终止
         self._thread = threading.Thread(target=self._control_loop, daemon=True)
         self._thread.start()  # 启动线程
-        
+
         logger.info(f"{self} 连接成功并启动了重力补偿线程。")
 
     def disconnect(self):
         """
         断开与Panthera Leader设备的连接，并停止重力补偿线程
-        
+
         该方法会优雅地停止后台线程，然后断开电机总线连接，确保设备安全关闭
         """
         # 如果未连接，直接返回
         if not self.is_connected:
             return
-            
+
+        # 断开前先回零位
+        try:
+            logger.info("Leader 断开连接前回零位...")
+            self.move_to_zero_position(duration_s=5.0)
+        except Exception as e:
+            logger.warning(f"Leader 回零位失败: {e}")
+
         # ============================== 停止后台线程 ==============================
         if self._thread:
             self._stop_event.set()  # 设置停止事件，通知线程退出
             # 等待线程退出，超时2秒（避免线程卡死）
             self._thread.join(timeout=2.0)
             self._thread = None  # 清空线程引用
-            
+
         # ============================== 断开总线连接 ==============================
         self.bus.disconnect()
 
@@ -337,12 +343,8 @@ class PantheraLeader(Teleoperator):
         robot = self.bus.robot
 
         # ============================== 预分配数组 ==============================
-        # 预分配零值数组，避免循环内频繁创建对象，提升性能
         num_motors = robot.motor_count  # 获取电机总数
-        zero_pos = [0.0] * num_motors   # 零位置数组
-        zero_vel = [0.0] * num_motors   # 零速度数组
-        zero_kp = [0.0] * num_motors    # 零位置增益数组
-        zero_kd = [0.0] * num_motors    # 零速度增益数组
+        zero_vel = [0.0] * num_motors   # 零速度数组（清理时使用）
 
         # ============================== 力矩限制配置 ==============================
         # 各关节的力矩限制（根据Panthera机械臂特性设定）
@@ -409,11 +411,19 @@ class PantheraLeader(Teleoperator):
                     tau_total = np.zeros(num_motors)
 
                 # 5. 手动设置前6个关节的命令
+                # 用当前位置作为目标 + 位置刚度，防止重力补偿不足时下坠
+                # 参考从臂 kp/kd 取约一半，保持可拖动的同时能抵抗重力
+                hold_kp = [5.0, 10.0, 10.0, 8.0, 6.0, 0.5]
+                hold_kd = [0.05, 0.1, 0.1, 0.05, 0.03, 0.01]
                 for i in range(6):
-                    robot.Motors[i].pos_vel_tqe_kp_kd(zero_pos[i], zero_vel[i], tau_total[i], zero_kp[i], zero_kd[i])
+                    cur_pos = pos[i] if i < len(pos) else 0.0
+                    robot.Motors[i].pos_vel_tqe_kp_kd(cur_pos, 0.0, tau_total[i], hold_kp[i], hold_kd[i])
 
-                # 6. 手动设置夹爪命令 - 保持在1.6位置
-                robot.Motors[6].pos_vel_tqe_kp_kd(1.6, 0.0, 0.0, 0.2, 0.02)
+                # ==================== 夹爪使用纯力矩模式，手感像弹簧 ====================
+                # 6. 手动设置夹爪命令 - 零刚度零阻尼，只有很小的回弹力矩
+                if num_motors > 6:
+                    robot.Motors[6].pos_vel_tqe_kp_kd(1.6, 0.0, 0.0, 0.0, 0.0)
+                # ==================== 夹爪设置结束 ====================
 
                 # 7. 统一发送所有7个电机的命令
                 robot.motor_send_cmd()
@@ -430,11 +440,190 @@ class PantheraLeader(Teleoperator):
         # ============================== 清理操作 ==============================
         # 线程退出时，发送零力矩指令，确保设备安全
         try:
-            # 重置所有电机力矩为零
-            robot.pos_vel_tqe_kp_kd(zero_pos, zero_vel, [0.0]*num_motors, zero_kp, zero_kd)
+            zeros = [0.0] * num_motors
+            robot.pos_vel_tqe_kp_kd(zeros, zeros, zeros, zeros, zeros)
             # 重置夹爪控制为零力矩
             robot.gripper_control_MIT(0.0, 0.0, 0.0, 0.0, 0.0)
         except Exception as e:
             logger.warning(f"清理操作失败: {e}")
+
+    # ==================== 初始位置控制方法 ====================
+    def move_to_initial_position(self, duration_s=5.0):
+        """
+        平滑移动到固定的初始位置（零位抬起来一点）
+        使用位置速度模式（pos_vel_MAXtqe）
+
+        Args:
+            duration_s: 移动持续时间（秒），默认5秒
+        """
+        # 固定的初始位置
+        INITIAL_POSITION = [0.0, 1.57, 1.57, -1.57, 0.0, 0.0, 1.6]
+
+        logger.info(f"Leader 平滑移动到初始位置: {INITIAL_POSITION} (耗时 {duration_s}秒)")
+
+        # ==================== 临时停止重力补偿线程 ====================
+        # 保存线程状态
+        was_running = self._thread is not None and self._thread.is_alive()
+        if was_running:
+            logger.info("临时停止重力补偿线程以移动到初始位置")
+            self._stop_event.set()
+            self._thread.join(timeout=2.0)
+            self._stop_event.clear()
+        # ==================== 停止结束 ====================
+
+        # 获取当前位置
+        robot = self.bus.robot
+        start_pos = robot.get_current_pos()
+
+        # 扩展到包含夹爪
+        if len(start_pos) < len(INITIAL_POSITION):
+            try:
+                gripper_pos = robot.get_current_pos_gripper()
+                start_pos = np.append(start_pos, gripper_pos)
+            except:
+                start_pos = np.append(start_pos, 1.6)
+
+        # 平滑插值移动（位置速度模式 + 重力补偿）
+        steps = int(duration_s * 50)  # 50Hz，更平滑
+        prev_pos = start_pos.copy()
+        tau_limit_base = np.array([15.0, 30.0, 30.0, 15.0, 5.0, 5.0])
+        kp = [20.0, 20.0, 20.0, 10.0, 5.0, 5.0]
+        kd = [2.0, 2.0, 2.0, 1.0, 0.5, 0.5]
+
+        for i in range(steps):
+            alpha = (i + 1) / steps
+            alpha_smooth = 3 * alpha**2 - 2 * alpha**3
+
+            target_pos = [(1 - alpha_smooth) * s + alpha_smooth * t
+                         for s, t in zip(start_pos, INITIAL_POSITION)]
+
+            dt = 0.02
+            target_vel = [(target_pos[j] - prev_pos[j]) / dt for j in range(len(target_pos))]
+            prev_pos = target_pos.copy()
+
+            # 计算重力补偿
+            try:
+                tau_gravity = robot.get_Gravity()
+                tau_limit = tau_limit_base[:len(tau_gravity)]
+                tau_gravity = np.clip(tau_gravity, -tau_limit, tau_limit)
+            except:
+                tau_gravity = np.zeros(6)
+
+            # 前6个关节：位置速度模式 + 重力补偿
+            for j in range(6):
+                tqe = tau_gravity[j] if j < len(tau_gravity) else 0.0
+                robot.Motors[j].pos_vel_tqe_kp_kd(target_pos[j], target_vel[j], tqe, kp[j], kd[j])
+
+            # 夹爪：零刚度零阻尼
+            if len(target_pos) > 6:
+                robot.Motors[6].pos_vel_tqe_kp_kd(target_pos[6], 0.0, 0.0, 0.0, 0.0)
+
+            robot.motor_send_cmd()
+            time.sleep(0.02)
+
+        # ==================== 恢复重力补偿线程 ====================
+        if was_running:
+            logger.info("已到达初始位置，重新启动重力补偿线程")
+            self._thread = threading.Thread(target=self._control_loop, daemon=True)
+            self._thread.start()
+        else:
+            logger.info("已到达初始位置")
+        # ==================== 恢复结束 ====================
+
+    def get_initial_position(self):
+        """
+        获取固定的初始位置
+
+        Returns:
+            dict: 初始位置的action字典
+        """
+        INITIAL_POSITION = [0.0, 1.57, 1.57, -1.57, 0.0, 0.0, 1.6]
+
+        action = {}
+        for i, name in enumerate(self.joint_names):
+            if i < len(INITIAL_POSITION):
+                action[f"{name}.pos"] = INITIAL_POSITION[i]
+
+        return action
+
+    def move_to_zero_position(self, duration_s=5.0):
+        """
+        平滑移动到零位（所有关节归零）
+
+        Args:
+            duration_s: 移动持续时间（秒），默认5秒
+        """
+        ZERO_POSITION = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.6]
+
+        logger.info(f"Leader 平滑移动到零位: {ZERO_POSITION} (耗时 {duration_s}秒)")
+
+        # 临时停止重力补偿线程
+        was_running = self._thread is not None and self._thread.is_alive()
+        if was_running:
+            logger.info("临时停止重力补偿线程以移动到零位")
+            self._stop_event.set()
+            self._thread.join(timeout=2.0)
+            self._stop_event.clear()
+
+        # 获取当前位置
+        robot = self.bus.robot
+        start_pos = robot.get_current_pos()
+
+        # 扩展到包含夹爪
+        if len(start_pos) < len(ZERO_POSITION):
+            try:
+                gripper_pos = robot.get_current_pos_gripper()
+                start_pos = np.append(start_pos, gripper_pos)
+            except:
+                start_pos = np.append(start_pos, 1.6)
+
+        # 平滑插值移动
+        steps = int(duration_s * 50)
+        prev_pos = start_pos.copy()
+        tau_limit_base = np.array([15.0, 30.0, 30.0, 15.0, 5.0, 5.0])
+        kp = [20.0, 20.0, 20.0, 10.0, 5.0, 5.0]
+        kd = [2.0, 2.0, 2.0, 1.0, 0.5, 0.5]
+
+        for i in range(steps):
+            alpha = (i + 1) / steps
+            alpha_smooth = 3 * alpha**2 - 2 * alpha**3
+
+            target_pos = [(1 - alpha_smooth) * s + alpha_smooth * t
+                         for s, t in zip(start_pos, ZERO_POSITION)]
+
+            dt = 0.02
+            target_vel = [(target_pos[j] - prev_pos[j]) / dt for j in range(len(target_pos))]
+            prev_pos = target_pos.copy()
+
+            # 计算重力补偿
+            try:
+                tau_gravity = robot.get_Gravity()
+                tau_limit = tau_limit_base[:len(tau_gravity)]
+                tau_gravity = np.clip(tau_gravity, -tau_limit, tau_limit)
+            except:
+                tau_gravity = np.zeros(6)
+
+            # 前6个关节：位置速度模式 + 重力补偿
+            for j in range(6):
+                tqe = tau_gravity[j] if j < len(tau_gravity) else 0.0
+                robot.Motors[j].pos_vel_tqe_kp_kd(target_pos[j], target_vel[j], tqe, kp[j], kd[j])
+
+            # 夹爪：保持1.6位置
+            if len(target_pos) > 6:
+                robot.Motors[6].pos_vel_tqe_kp_kd(target_pos[6], 0.0, 0.0, 4.0, 0.4)
+
+            robot.motor_send_cmd()
+            time.sleep(0.02)
+
+        # 更新 bus.target_positions
+        self.bus.target_positions = np.array(ZERO_POSITION[:len(self.bus.target_positions)])
+
+        # 恢复重力补偿线程
+        if was_running:
+            self._thread = threading.Thread(target=self._control_loop, daemon=True)
+            self._thread.start()
+
+        logger.info("Leader 已到达零位")
+    # ==================== 初始位置控制方法结束 ====================
 
         logger.info("重力补偿循环停止。")
