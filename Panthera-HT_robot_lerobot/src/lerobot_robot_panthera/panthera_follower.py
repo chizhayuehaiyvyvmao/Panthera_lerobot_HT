@@ -46,7 +46,7 @@ def default_cameras_factory() -> dict[str, CameraConfig]:
 
         if available_cameras:
             found_serials = [c["id"] for c in available_cameras]
-            logger.info(f"检测到 RealSense 相机: {found_serials}")
+            logger.info(f"Found RealSense cameras: {found_serials}")
 
             # 已知相机序列号
             d405_right = "352122273105"  # 右臂手腕
@@ -157,9 +157,9 @@ def default_cameras_factory() -> dict[str, CameraConfig]:
                 return cameras
 
     except Exception as e:
-        logger.warning(f"自动检测 RealSense 相机失败: {e}")
+        logger.warning(f"Failed to auto-detect RealSense cameras: {e}")
 
-    # 回退：默认单臂配置
+    # Fallback：默认单臂配置
     logger.info("使用默认单臂配置")
     return {
         "wrist": RealSenseCameraConfig(
@@ -176,14 +176,14 @@ def default_cameras_factory() -> dict[str, CameraConfig]:
 @RobotConfig.register_subclass("panthera_follower")
 @dataclass
 class PantheraFollowerConfig(RobotConfig):
-    # Panthera 专属配置文件路径（如 Follower.yaml）
-    # 可以是绝对路径或相对于项目根目录的相对路径
+    # Path to the Panthera specific config file (e.g. Follower.yaml)
+    # Can be absolute or relative to project root
     param_path: str = "robot_param/Follower.yaml"
     cameras: dict[str, CameraConfig] = field(default_factory=default_cameras_factory)
 
 class PantheraFollower(Robot):
     """
-    Panthera 跟随机器人实现。
+    Panthera Follower Robot implementation.
     """
     config_class = PantheraFollowerConfig
     name = "panthera_follower"
@@ -192,37 +192,37 @@ class PantheraFollower(Robot):
         super().__init__(config)
         self.config = config
 
-        # 解析配置文件路径
+        # Resolve param path
         param_path = config.param_path
         if not os.path.isabs(param_path):
             if not os.path.exists(param_path):
-                 # 尝试在 Panthera SDK 目录中查找
-                 # __file__ 为当前文件路径
+                 # Try to find in Panthera SDK directory
+                 # __file__ is the current file path
                  curr_file = os.path.abspath(__file__)
-                 # 向上5级：panthera_follower.py -> lerobot_robot_panthera -> src -> Panthera-HT_robot_lerobot -> Panthera-HT_lerobot -> Panthera-HT_LeRobot
+                 # Go up 5 levels: panthera_follower.py -> lerobot_robot_panthera -> src -> Panthera-HT_robot_lerobot -> Panthera-HT_lerobot -> Panthera-HT_LeRobot
                  panthera_ht_lerobot = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(curr_file)))))
-                 # 跳转到 Panthera-HT_SDK/panthera_python
+                 # Now go to Panthera-HT_SDK/panthera_python
                  panthera_sdk_path = os.path.join(panthera_ht_lerobot, "Panthera-HT_SDK", "panthera_python", param_path)
-                 logger.info(f"正在查找配置文件: {panthera_sdk_path}")
+                 logger.info(f"Looking for config at: {panthera_sdk_path}")
                  if os.path.exists(panthera_sdk_path):
                      param_path = panthera_sdk_path
-                     logger.info(f"已找到配置文件: {param_path}")
+                     logger.info(f"Found config at: {param_path}")
                  else:
-                     logger.warning(f"未找到配置文件: {panthera_sdk_path}")
+                     logger.warning(f"Config not found at: {panthera_sdk_path}")
         
         self.bus = PantheraMotorsBus(param_path)
         
-        # 加载配置以确定特征（关节名称）
+        # Load config to determine features (joint names)
         self.joint_names = []
         try:
             with open(param_path, 'r', encoding='utf-8') as f:
                 robot_yaml = yaml.safe_load(f)
                 self.joint_names = robot_yaml.get('kinematics', {}).get('joint_names', [])
         except Exception as e:
-            logger.error(f"从 {param_path} 加载机器人配置失败: {e}")
+            logger.error(f"Failed to load robot config from {param_path}: {e}")
             
         if not self.joint_names:
-             logger.warning("配置中未找到关节名称，若已连接则默认使用 motor_0..N")
+             logger.warning("No joint names found in config, defaulting to motor_0..N if connected")
              pass
 
         # ============================== 预先添加夹爪 ==============================
@@ -236,14 +236,14 @@ class PantheraFollower(Robot):
         self.motor_map_inv = {} 
         self.motor_map = {} 
         
-        # 初始化线程和状态变量
+        # Initialize threading and state variables
         self._thread = None
         self._stop_event = threading.Event()
         self._obs_lock = threading.Lock()
         self._latest_motor_pos = None
         self._last_action_time = 0.0
         
-        # 摩擦力补偿参数（默认值与 Leader 保持一致）
+        # Friction compensation parameters (defaults matching Leader)
         self.fc = getattr(config, "fc", (0.2, 0.15, 0.15, 0.15, 0.04, 0.04))
         self.fv = getattr(config, "fv", (0.06, 0.06, 0.06, 0.03, 0.02, 0.02))
         self.vel_threshold = getattr(config, "vel_threshold", 0.02)
@@ -263,7 +263,7 @@ class PantheraFollower(Robot):
          for cam_key, cam_config in self.config.cameras.items():
              features[cam_key] = (cam_config.height, cam_config.width, 3)
              
-             # 若启用深度，则添加深度特征（如 RealSense）
+             # Add depth feature if enabled (e.g. for RealSense)
              if getattr(cam_config, "use_depth", False):
                  features[f"{cam_key}_depth"] = (cam_config.height, cam_config.width,1)
                  
@@ -287,11 +287,11 @@ class PantheraFollower(Robot):
             
         self.bus.connect()
         
-        # 验证电机数量是否与关节名称数量匹配
+        # Verify motor count matches joint names
         if len(self.bus.htr_motors) < len(self.joint_names):
-             logger.warning(f"检测到 {len(self.bus.htr_motors)} 个电机，但预期 {len(self.joint_names)} 个关节。")
-
-        # 建立电机名称（motor_0, ...）到关节名称（joint1, ...）的映射
+             logger.warning(f"Found {len(self.bus.htr_motors)} motors, but expected {len(self.joint_names)} joints.")
+        
+        # Map motor names (motor_0, ...) to joint names (joint1, ...)
         self.motor_map_inv = {}
         self.motor_map = {}
 
@@ -310,30 +310,30 @@ class PantheraFollower(Robot):
             else:
                 logger.warning("夹爪在 joint_names 中，但未能映射到电机")
 
-        # 连接相机，带异常处理
+        # Connect cameras with error handling
         try:
             for cam in self.cameras.values():
                 cam.connect()
         except Exception as e:
-            # 相机连接失败时，先断开总线再抛出异常
-            logger.error(f"连接相机失败: {e}")
+            # If camera connection fails, disconnect bus before raising
+            logger.error(f"Failed to connect cameras: {e}")
             self.bus.disconnect()
             raise
 
-        # 将目标位置初始化为当前状态，避免跳变
+        # Initialize target_positions to current state to avoid jumps
         try:
              current_pos = self.bus.robot.get_current_pos()
              if len(current_pos) == len(self.bus.target_positions):
                  self.bus.target_positions = np.array(current_pos)
         except Exception as e:
-             logger.warning(f"初始化目标位置失败: {e}")
+             logger.warning(f"Failed to initialize target positions: {e}")
 
-        # 启动重力补偿线程
+        # Start gravity compensation thread
         self._stop_event.clear()
         self._thread = threading.Thread(target=self._control_loop, daemon=True)
         self._thread.start()
 
-        logger.info(f"{self} 已连接。")
+        logger.info(f"{self} connected.")
 
     def disconnect(self):
         if not self.is_connected:
@@ -346,7 +346,7 @@ class PantheraFollower(Robot):
         except Exception as e:
             logger.warning(f"回零位失败: {e}")
 
-        # 停止线程
+        # Stop thread
         if self._thread:
             self._stop_event.set()
             self._thread.join(timeout=2.0)
@@ -358,16 +358,16 @@ class PantheraFollower(Robot):
 
     @property
     def is_calibrated(self):
-        # Panthera 机器人假定已预先标定或使用绝对编码器
+        # Panthera robots are assumed to be pre-calibrated or have absolute encoders
         return True
 
     def calibrate(self):
-        # Panthera 无需操作
-        logger.info(f"{self} 无需用户侧标定。")
+        # No-op for Panthera
+        logger.info(f"{self} does not require user-side calibration.")
         pass
 
     def configure(self):
-        # Panthera 无需操作
+        # No-op for Panthera
         pass
 
     def get_observation(self):
@@ -383,7 +383,7 @@ class PantheraFollower(Robot):
                 obs_dict[f"{j_name}.pos"] = val
                 
         for cam_key, cam in self.cameras.items():
-            # 相机读取重试逻辑
+            # Retry logic for async_read
             max_retries = 3
             frame = None
             for attempt in range(max_retries):
@@ -392,27 +392,27 @@ class PantheraFollower(Robot):
                     break
                 except TimeoutError:
                     if attempt == max_retries - 1:
-                        logger.error(f"读取 {cam_key} 超时，已重试 {max_retries} 次。")
+                        logger.error(f"Timeout reading from {cam_key} after {max_retries} attempts.")
                         raise
-                    # logger.warning(f"读取 {cam_key} 超时，正在重试 ({attempt + 1}/{max_retries})...")
-                    time.sleep(0.005) # 重试前短暂等待
+                    # logger.warning(f"Timeout reading from {cam_key}, retrying ({attempt + 1}/{max_retries})...")
+                    time.sleep(0.005) # Short wait before retry
                 except Exception as e:
-                    logger.error(f"读取 {cam_key} 时出错: {e}")
+                    logger.error(f"Error reading from {cam_key}: {e}")
                     raise e
             
             obs_dict[cam_key] = frame
             
-            # 如果使用 RealSense，检查深度
+            # Check for depth if using RealSense
             if isinstance(cam, RealSenseCamera) and getattr(cam, "use_depth", False):
                 try:
-                    # RealSense 深度读取为同步方式
+                    # RealSense depth read is synchronous
                     depth_map = cam.read_depth()
-                    # 添加通道维度 (H, W) -> (H, W, 1)
+                    # Add channel dimension (H, W) -> (H, W, 1)
                     if depth_map.ndim == 2:
                         depth_map = np.expand_dims(depth_map, axis=-1)
                     obs_dict[f"{cam_key}_depth"] = depth_map
                 except Exception as e:
-                    logger.warning(f"从 {cam_key} 读取深度图像失败: {e}")
+                    logger.warning(f"Failed to read depth from {cam_key}: {e}")
             
         return obs_dict
 
@@ -472,28 +472,28 @@ class PantheraFollower(Robot):
         # ==================== 新增结束 ====================
 
         # 原有代码：正常控制模式
-        # 准备完整的电机指令数组
+        # Prepare full motor command arrays
         robot = self.bus.robot
         all_motors = robot.Motors
         total_motors = len(all_motors)
 
-        # 以现有目标位置为基线，避免未驱动电机发生跳变
-        # 确保 target_pos 有足够的元素覆盖所有电机
+        # Use existing target positions as baseline to avoid jumping unactuated motors
+        # Ensure target_pos has enough elements for all motors
         if len(self.bus.target_positions) < total_motors:
-             # 理论上初始化正确时不会发生，但为安全起见做此处理
+             # Should not happen if bus initialized correctly, but safety first
              target_pos = list(self.bus.target_positions) + [0.0] * (total_motors - len(self.bus.target_positions))
         else:
              target_pos = list(self.bus.target_positions)
 
         target_vel = [0.0] * total_motors
 
-        # 计算跟随臂重力前馈力矩
+        # Calculate Follower Gravity for Feedforward Torque
         try:
-            tau_gravity = robot.get_Gravity() # 返回臂部6个值
+            tau_gravity = robot.get_Gravity() # Returns 6 values for arm
 
-            # 力矩限制
+            # Torque limits
             tau_limit = np.array([15.0, 30.0, 30.0, 15.0, 5.0, 5.0])
-            # 处理臂部维度不匹配
+            # Handle dimension mismatch for arm
             if len(tau_gravity) > len(tau_limit):
                 pad_width = len(tau_gravity) - len(tau_limit)
                 tau_limit = np.append(tau_limit, [5.0] * pad_width)
@@ -502,21 +502,21 @@ class PantheraFollower(Robot):
 
             tau_arm = np.clip(tau_gravity, -tau_limit, tau_limit)
 
-            # 构建完整力矩数组（臂部 + 夹爪 0.0）
+            # Construct full torque array (Arm + Gripper 0.0)
             target_tqe = list(tau_arm)
             if len(target_tqe) < total_motors:
                 target_tqe.extend([0.0] * (total_motors - len(target_tqe)))
 
         except Exception as e:
-            logger.warning(f"获取重力补偿失败: {e}")
+            logger.warning(f"Failed to get gravity for compensation: {e}")
             target_tqe = [0.0] * total_motors
 
-        # 默认 Kp、Kd 参数（臂部 + 夹爪）
-        # 索引6处为夹爪的较大刚度增益
-        # 原始值（保留备份）:
+        # Kp, Kd defaults (Arm + Gripper)
+        # Added stiff gains for gripper at index 6
+        # Original values (保留备份):
         # kp_defaults = [10.0, 21.0, 21.0, 16.0, 13.0, 1.0, 4.0]
         # kd_defaults = [1.0, 2.0, 2.0, 0.9, 0.8, 0.1, 0.4]
-        # 增大约 10-15% 以获得更强的控制力:
+        # Increased by ~10-15% for slightly more force:
         kp_defaults = [11.0, 23.0, 23.0, 18.0, 15.0, 1.2, 4.5]
         kd_defaults = [1.1, 2.2, 2.2, 1.0, 0.9, 0.12, 0.45]
 
@@ -528,26 +528,26 @@ class PantheraFollower(Robot):
                 kp[i] = kp_defaults[i]
                 kd[i] = kd_defaults[i]
             else:
-                # 额外电机的回退值
+                # Fallback for extra motors
                 kp[i] = 1.0
                 kd[i] = 0.1
 
-        # 将 action 映射到 target_pos
+        # Map action to target_pos
         for k, v in action.items():
             if k.endswith(".pos"):
                 j_name = k[:-4]
                 if j_name in self.motor_map_inv:
                     m_name = self.motor_map_inv[j_name]
-                    # 查找索引
+                    # Find index
                     if m_name in self.bus.motor_names:
                         idx = self.bus.motor_names.index(m_name)
                         if idx < total_motors:
                             target_pos[idx] = v
 
-        # 更新总线缓冲区以保持一致性
+        # Update bus buffer for consistency
         self.bus.target_positions = np.array(target_pos)
 
-        # 向所有电机（包括夹爪）发送显式指令
+        # Send explicit command to all motors (including gripper)
         try:
             for i in range(total_motors):
                 robot.Motors[i].pos_vel_tqe_kp_kd(
@@ -561,43 +561,43 @@ class PantheraFollower(Robot):
             robot.motor_send_cmd()
 
         except Exception as e:
-            logger.error(f"发送动作指令失败: {e}")
+            logger.error(f"Failed to send action: {e}")
 
         return action
 
     def _control_loop(self):
-        """重力补偿与状态更新的后台循环。"""
-        logger.info("正在启动重力补偿循环...")
+        """Background loop for gravity compensation and state update."""
+        logger.info("Starting gravity compensation loop...")
 
         robot = self.bus.robot
         all_motors = robot.Motors
         total_motors = len(all_motors)
 
-        # 力矩限制
+        # Torque limits
         tau_limit_base = np.array([15.0, 30.0, 30.0, 15.0, 5.0, 5.0])
 
-        # 位置保持增益（基于已验证的 PD 控制器）
-        hold_kp = [4.0, 10.0, 10.0, 2.0, 2.0, 1.0, 3.0]  # 最后一个值为夹爪
-        hold_kd = [0.5, 0.8, 0.8, 0.2, 0.2, 0.1, 0.3]    # 最后一个值为夹爪
+        # Position hold gains (based on working PD controller)
+        hold_kp = [4.0, 10.0, 10.0, 2.0, 2.0, 1.0, 3.0]  # Last value for gripper
+        hold_kd = [0.5, 0.8, 0.8, 0.2, 0.2, 0.1, 0.3]    # Last value for gripper
 
-        # 确保数组长度正确
+        # Ensure arrays have correct length
         if len(hold_kp) < total_motors:
             hold_kp.extend([1.0] * (total_motors - len(hold_kp)))
         if len(hold_kd) < total_motors:
             hold_kd.extend([0.1] * (total_motors - len(hold_kd)))
 
-        # 记录进入保持模式时的位置
+        # Track position when entering hold mode
         hold_position = None
 
         while not self._stop_event.is_set():
             try:
-                # 若超过0.5秒无外部指令（如 > 0.5s），则执行保持逻辑
+                # Only apply if no external action has been sent recently (e.g. > 0.5s)
                 if time.time() - self._last_action_time > 0.5:
-                    # 获取当前状态
+                    # Get current state
                     current_pos = robot.get_current_pos()
                     vel = robot.get_current_vel()
 
-                    # 首次进入保持模式时记录当前位置
+                    # Capture hold position when first entering hold mode
                     if hold_position is None:
                         hold_position = list(current_pos)
                         if len(hold_position) < total_motors:
@@ -607,7 +607,7 @@ class PantheraFollower(Robot):
                     target_vel = [0.0] * total_motors
 
                     try:
-                        tau_gravity = robot.get_Gravity() # 臂部重力
+                        tau_gravity = robot.get_Gravity() # Arm gravity
                         tau_friction = robot.get_friction_compensation(
                             vel=vel,
                             Fc=self.fc,
@@ -617,7 +617,7 @@ class PantheraFollower(Robot):
 
                         tau_total_arm = tau_gravity + tau_friction
 
-                        # 裁剪力矩
+                        # Clip torque
                         tau_limit = tau_limit_base
                         if len(tau_total_arm) != len(tau_limit):
                              if len(tau_total_arm) > len(tau_limit):
@@ -627,40 +627,40 @@ class PantheraFollower(Robot):
 
                         tau_total_arm = np.clip(tau_total_arm, -tau_limit, tau_limit)
 
-                        # 构建完整力矩数组
+                        # Construct full torque array
                         tau_final = list(tau_total_arm)
-                        # 夹爪补零
+                        # Pad for gripper (zero torque)
                         if len(tau_final) < total_motors:
                             tau_final.extend([0.0] * (total_motors - len(tau_final)))
 
-                        # 发送带重力补偿的位置保持指令
+                        # Send position hold command with gravity compensation
                         for i in range(total_motors):
                             robot.Motors[i].pos_vel_tqe_kp_kd(
-                                hold_position[i],  # 保持记录的位置
+                                hold_position[i],  # Hold captured position
                                 target_vel[i],
-                                tau_final[i],      # 带重力补偿
-                                hold_kp[i],        # 位置增益，保持稳定
-                                hold_kd[i]         # 阻尼，抑制振荡
+                                tau_final[i],      # With gravity compensation
+                                hold_kp[i],        # Position gain for stability
+                                hold_kd[i]         # Damping for stability
                             )
                         robot.motor_send_cmd()
 
                     except Exception as e:
-                        # logger.warning(f"控制循环计算出错: {e}")
+                        # logger.warning(f"Control loop calculation error: {e}")
                         pass
                 else:
-                    # 主动控制时重置保持位置
+                    # Reset hold position when actively controlled
                     if hold_position is not None:
                         hold_position = None
                         logger.info("退出位置保持模式")
 
-                # 休眠（200Hz）
+                # Sleep (200Hz)
                 time.sleep(0.005)
 
             except Exception as e:
-                logger.error(f"控制循环出错: {e}")
+                logger.error(f"Error in control loop: {e}")
                 time.sleep(0.1)
 
-        # 清理：清零力矩
+        # Cleanup: zero torque
         try:
             for i in range(total_motors):
                 robot.Motors[i].pos_vel_tqe_kp_kd(0, 0, 0, 0, 0)
@@ -677,8 +677,8 @@ class PantheraFollower(Robot):
         Args:
             duration_s: 移动持续时间（秒），默认5秒
         """
-        # 固定的初始位置：零位抬起来一点
-        INITIAL_POSITION = [1.57, 1.57, 1.57, -1.57, 0.0, 0.0, 1.6]
+        # 固定的初始位置
+        INITIAL_POSITION = [0.0, 1.57, 1.57, -1.57, 0.0, 0.0, 1.6]
 
         logger.info(f"平滑移动到初始位置: {INITIAL_POSITION} (耗时 {duration_s}秒)")
 
@@ -771,7 +771,7 @@ class PantheraFollower(Robot):
         Returns:
             dict: 初始位置的action字典
         """
-        INITIAL_POSITION = [1.57, 1.57, 1.57, -1.57, 0.0, 0.0, 1.6]
+        INITIAL_POSITION = [0.0, 1.57, 1.57, -1.57, 0.0, 0.0, 1.6]
 
         action = {}
         for i, name in enumerate(self.joint_names):
@@ -886,4 +886,4 @@ class PantheraFollower(Robot):
         self.teaching_mode = False
         logger.info("✓ 示教模式已禁用：恢复正常控制")
     # ==================== 新增结束 ====================
-        logger.info("重力补偿循环已停止。")
+        logger.info("Gravity compensation loop stopped.")
