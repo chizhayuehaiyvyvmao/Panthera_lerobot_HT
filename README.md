@@ -267,3 +267,4 @@ See [Panthera-HT_robot_lerobot/docs/README.md](Panthera-HT_robot_lerobot/docs/RE
 - Add `outputs/`, `Panthera-HT_lerobot_dataset/`, and model weight files to `.gitignore` before publishing.
 - The repository root currently has no standalone `LICENSE`; add one before release.
 - Keep upstream `lerobot/` changes minimal so future upstream syncs remain manageable.
+# Panthera_lerobot_HT
