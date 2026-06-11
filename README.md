@@ -1,210 +1,269 @@
-# Panthera-HT LeRobot Integration 🤖
+# Panthera-HT LeRobot Integration
 
-[![en](https://img.shields.io/badge/lang-English-blue.svg)](#english) [![中文](https://img.shields.io/badge/lang-简体中文-brown.svg)](#中文)
+[中文](#中文) | [English](#english)
 
-<div id="中文"></div>
-
+<a id="中文"></a>
 ## 中文
 
-Panthera-HT 机器人与 LeRobot 框架的集成项目，支持模仿学习、数据采集和机器人学习算法。
+Panthera-HT LeRobot Integration 是 Panthera-HT 机械臂接入 LeRobot 框架的示例工程，用于数据采集、模仿学习训练和策略评估。项目保留原生 `lerobot/` 框架源码，并在 `Panthera-HT_robot_lerobot/` 中提供 Panthera-HT 的机器人适配层。
 
-### ✨ 主要特性
+### 项目结构
 
-- **LeRobot 框架集成**：完整的机器人学习和控制功能
-- **数据采集工具**：支持轨迹记录和数据集管理
-- **模型训练**：模仿学习算法和评估工具
-- **Panthera-HT 适配**：专为 Panthera-HT 六轴机械臂优化的接口
-
----
-
-## 📁 项目结构
-
-### 📁 lerobot
-LeRobot 框架核心库，提供：
-- 机器人控制算法
-- 数据采集工具
-- 模型训练框架
-- 示例代码和文档
-
-### 📁 Panthera-HT_robot_lerobot
-Panthera-HT 与 LeRobot 的接口适配层：
-
-```
-Panthera-HT_robot_lerobot/
-├── docs/                           # 文档
-│   ├── README.md                  # 项目说明
-│   └── Panthera_LeRobot_Integration_Guide.md  # 集成指南
-├── src/                            # 源代码
-│   └── lerobot_robot_panthera/    # 接口实现
-└── pyproject.toml                  # 项目配置
+```text
+Panthera-HT_lerobot/
+├── lerobot/                         # LeRobot upstream framework source
+├── Panthera-HT_robot_lerobot/       # Panthera-HT adapter package
+│   ├── docs/                        # Usage documents
+│   ├── src/lerobot_robot_panthera/  # Robot, teleop, and motor bus adapters
+│   └── pyproject.toml               # Python package metadata
+├── Panthera-HT_lerobot_dataset/     # Local datasets, not recommended for release
+└── README.md
 ```
 
-**📖 文档：**
-- [集成指南](Panthera-HT_robot_lerobot/docs/Panthera_LeRobot_Integration_Guide.md) - 详细集成步骤
-- [项目说明](Panthera-HT_robot_lerobot/docs/README.md) - 快速开始
+### Panthera-HT 适配内容
 
-### 📁 Panthera-HT_lerobot_dataset
-训练和评估数据集：
+- `panthera_follower`: Panthera-HT 从臂机器人接口，用于采集、回放和策略评估。
+- `panthera_leader`: Panthera-HT 主臂遥操作接口，用于主从示教采集。
+- `panthera_dual_follower`: 双从臂控制实现，适合协同任务扩展。
+- `panthera_bus`: 基于 Panthera-HT SDK 的电机总线封装。
 
-```
-Panthera-HT_lerobot_dataset/
-├── Data Collection Dataset/        # 数据采集
-└── Model evaluation dataset/       # 模型评估
-```
+### 环境要求
 
----
+- Python 3.10 推荐。
+- Panthera-HT SDK 需要与本项目并行放置。
+- RealSense 相机驱动需要正常安装。
+- 机器人参数文件默认从 `../Panthera-HT_SDK/panthera_python/robot_param/` 查找。
 
-## 🚀 快速开始
+期望目录结构：
 
-### 前置要求
-
-- Python 3.9+
-- Panthera-HT SDK（需与本项目并行安装）
-
-### 安装步骤
-
-**1. 安装 Panthera-HT SDK**
-
-SDK 应与本项目并行放置：
-
-```bash
-cd ..
-git clone https://github.com/HighTorque-Robotics/Panthera-HT_SDK.git
-```
-
-目录结构：
-```
+```text
 Panthera-HT/
-├── Panthera-HT_lerobot/    # 本项目
-└── Panthera-HT_SDK/         # SDK
+├── Panthera-HT_lerobot/
+└── Panthera-HT_SDK/
 ```
 
-**2. 安装依赖**
+### 安装
 
 ```bash
+conda create -n lerobot python=3.10
+conda activate lerobot
+
 cd Panthera-HT_lerobot
 pip install -e lerobot
 pip install -e Panthera-HT_robot_lerobot
+pip install pynput pin pyrealsense2
 ```
 
-**3. 开始使用**
+验证相机：
 
-查看集成文档：
-- [集成指南](Panthera-HT_robot_lerobot/docs/Panthera_LeRobot_Integration_Guide.md)
-- [项目说明](Panthera-HT_robot_lerobot/docs/README.md)
+```bash
+lerobot-find-cameras realsense
+```
 
----
+### 快速使用
 
-## 🔗 相关仓库
+进入 LeRobot 脚本目录：
 
-| 仓库 | 说明 |
-|------|------|
-| [Panthera-HT_Main](https://github.com/HighTorque-Robotics/Panthera-HT_Main) | 主项目仓库 |
-| [Panthera-HT_SDK](https://github.com/HighTorque-Robotics/Panthera-HT_SDK) | SDK 开发包 |
-| [Panthera-HT_Model](https://github.com/HighTorque-Robotics/Panthera-HT_Model) | 机械设计文件 |
-| [Panthera-HT_ROS2](https://github.com/HighTorque-Robotics/Panthera-HT-ROS2) | ROS2 支持 |
+```bash
+cd lerobot/src/lerobot/scripts
+```
 
----
+主从模式数据采集：
 
-## 🎬 视频演示
+```bash
+python lerobot_record.py \
+  --robot.type=panthera_follower \
+  --teleop.type=panthera_leader \
+  --dataset.repo_id=local/panthera_demo \
+  --dataset.single_task="panthera_demo_task" \
+  --dataset.num_episodes=20 \
+  --dataset.episode_time_s=30 \
+  --dataset.push_to_hub=false \
+  --display_data=false \
+  --play_sounds=false
+```
 
-- [LeRobot 数据集模仿学习](https://www.bilibili.com/video/BV1GLi1BqETz/)
+单臂手动示教采集：
 
----
+```bash
+python lerobot_record.py \
+  --robot.type=panthera_follower \
+  --dataset.repo_id=local/panthera_teaching_demo \
+  --dataset.single_task="manual_teaching_task" \
+  --dataset.num_episodes=20 \
+  --dataset.episode_time_s=20 \
+  --dataset.push_to_hub=false \
+  --display_data=false \
+  --play_sounds=false
+```
 
-## 📝 许可证
+训练 ACT 策略：
 
-本项目采用 [MIT 许可证](LICENSE)。
+```bash
+python lerobot_train.py \
+  --dataset.repo_id=local/panthera_demo \
+  --policy.type=act \
+  --output_dir=outputs/train/panthera_act \
+  --wandb.enable=false \
+  --batch_size=4 \
+  --steps=50000 \
+  --save_freq=10000 \
+  --log_freq=100
+```
 
----
+策略评估：
 
-[![中文](https://img.shields.io/badge/lang-简体中文-brown.svg)](#中文) [![en](https://img.shields.io/badge/lang-English-blue.svg)](#english)
+```bash
+python lerobot_record.py \
+  --robot.type=panthera_follower \
+  --policy.path=outputs/train/panthera_act/checkpoints/050000/pretrained_model \
+  --dataset.repo_id=local/eval_panthera_act \
+  --dataset.single_task="eval_task" \
+  --dataset.num_episodes=5 \
+  --dataset.episode_time_s=30 \
+  --dataset.push_to_hub=false \
+  --display_data=false \
+  --play_sounds=false
+```
 
-<div id="english"></div>
+更多命令见 [Panthera-HT_robot_lerobot/docs/README.md](Panthera-HT_robot_lerobot/docs/README.md)。
 
+### 开源前建议
+
+- 不要提交本地数据集、训练输出和模型权重。
+- 建议在 `.gitignore` 中排除 `outputs/`、`Panthera-HT_lerobot_dataset/` 和模型权重文件。
+- 根目录当前没有独立 `LICENSE` 文件，正式开源前请补充许可证文件。
+- `lerobot/` 是上游框架源码，非必要不建议大改，方便后续同步上游。
+
+<a id="english"></a>
 ## English
 
-Panthera-HT robot integration with LeRobot framework for imitation learning, data collection, and robot learning algorithms.
+Panthera-HT LeRobot Integration connects the Panthera-HT robotic arm to the LeRobot framework for data collection, imitation learning, and policy evaluation. The repository keeps the upstream `lerobot/` source tree and adds the Panthera-HT adapter package under `Panthera-HT_robot_lerobot/`.
 
-### ✨ Key Features
+### Project Layout
 
-- **LeRobot Integration**: Complete robot learning and control
-- **Data Collection**: Trajectory recording and dataset management
-- **Model Training**: Imitation learning algorithms and evaluation
-- **Panthera-HT Adapter**: Optimized interface for Panthera-HT 6-axis arm
+```text
+Panthera-HT_lerobot/
+├── lerobot/                         # LeRobot upstream framework source
+├── Panthera-HT_robot_lerobot/       # Panthera-HT adapter package
+│   ├── docs/                        # Usage documents
+│   ├── src/lerobot_robot_panthera/  # Robot, teleop, and motor bus adapters
+│   └── pyproject.toml               # Python package metadata
+├── Panthera-HT_lerobot_dataset/     # Local datasets, not recommended for release
+└── README.md
+```
 
----
+### Panthera-HT Adapters
 
-## 📁 Project Structure
+- `panthera_follower`: follower robot interface for data collection, replay, and policy evaluation.
+- `panthera_leader`: leader teleoperation interface for leader-follower demonstrations.
+- `panthera_dual_follower`: dual follower implementation for coordinated tasks.
+- `panthera_bus`: motor bus wrapper based on the Panthera-HT SDK.
 
-### 📁 lerobot
-LeRobot framework core library
+### Requirements
 
-### 📁 Panthera-HT_robot_lerobot
-Interface adapter for Panthera-HT
+- Python 3.10 is recommended.
+- The Panthera-HT SDK should be placed next to this repository.
+- RealSense camera drivers must be installed and working.
+- Robot parameter files are searched under `../Panthera-HT_SDK/panthera_python/robot_param/` by default.
 
-**📖 Documentation:**
-- [Integration Guide](Panthera-HT_robot_lerobot/docs/Panthera_LeRobot_Integration_Guide.md)
-- [Project README](Panthera-HT_robot_lerobot/docs/README.md)
+Expected layout:
 
-### 📁 Panthera-HT_lerobot_dataset
-Training and evaluation datasets
-
----
-
-## 🚀 Quick Start
-
-### Prerequisites
-
-- Python 3.9+
-- Panthera-HT SDK (parallel installation required)
+```text
+Panthera-HT/
+├── Panthera-HT_lerobot/
+└── Panthera-HT_SDK/
+```
 
 ### Installation
 
-**1. Install Panthera-HT SDK**
-
 ```bash
-cd ..
-git clone https://github.com/HighTorque-Robotics/Panthera-HT_SDK.git
-```
+conda create -n lerobot python=3.10
+conda activate lerobot
 
-**2. Install Dependencies**
-
-```bash
 cd Panthera-HT_lerobot
 pip install -e lerobot
 pip install -e Panthera-HT_robot_lerobot
+pip install pynput pin pyrealsense2
 ```
 
-**3. Get Started**
+Check RealSense cameras:
 
-See integration documentation for details.
+```bash
+lerobot-find-cameras realsense
+```
 
----
+### Quick Start
 
-## 🔗 Related Repositories
+Go to the LeRobot scripts directory:
 
-| Repository | Description |
-|------------|-------------|
-| [Panthera-HT_Main](https://github.com/HighTorque-Robotics/Panthera-HT_Main) | Main project |
-| [Panthera-HT_SDK](https://github.com/HighTorque-Robotics/Panthera-HT_SDK) | SDK package |
-| [Panthera-HT_Model](https://github.com/HighTorque-Robotics/Panthera-HT_Model) | Mechanical design |
-| [Panthera-HT_ROS2](https://github.com/HighTorque-Robotics/Panthera-HT-ROS2) | ROS2 support |
+```bash
+cd lerobot/src/lerobot/scripts
+```
 
----
+Leader-follower data collection:
 
-## 🎬 Videos
+```bash
+python lerobot_record.py \
+  --robot.type=panthera_follower \
+  --teleop.type=panthera_leader \
+  --dataset.repo_id=local/panthera_demo \
+  --dataset.single_task="panthera_demo_task" \
+  --dataset.num_episodes=20 \
+  --dataset.episode_time_s=30 \
+  --dataset.push_to_hub=false \
+  --display_data=false \
+  --play_sounds=false
+```
 
-- [LeRobot Dataset Imitation Learning](https://www.bilibili.com/video/BV1GLi1BqETz/)
+Single-arm manual teaching:
 
----
+```bash
+python lerobot_record.py \
+  --robot.type=panthera_follower \
+  --dataset.repo_id=local/panthera_teaching_demo \
+  --dataset.single_task="manual_teaching_task" \
+  --dataset.num_episodes=20 \
+  --dataset.episode_time_s=20 \
+  --dataset.push_to_hub=false \
+  --display_data=false \
+  --play_sounds=false
+```
 
-## 📝 License
+Train an ACT policy:
 
-Licensed under the [MIT License](LICENSE).
+```bash
+python lerobot_train.py \
+  --dataset.repo_id=local/panthera_demo \
+  --policy.type=act \
+  --output_dir=outputs/train/panthera_act \
+  --wandb.enable=false \
+  --batch_size=4 \
+  --steps=50000 \
+  --save_freq=10000 \
+  --log_freq=100
+```
 
----
+Evaluate a policy:
 
-<div align="center">
-  <strong>Built with ❤️ by HighTorque Robotics</strong>
-</div>
+```bash
+python lerobot_record.py \
+  --robot.type=panthera_follower \
+  --policy.path=outputs/train/panthera_act/checkpoints/050000/pretrained_model \
+  --dataset.repo_id=local/eval_panthera_act \
+  --dataset.single_task="eval_task" \
+  --dataset.num_episodes=5 \
+  --dataset.episode_time_s=30 \
+  --dataset.push_to_hub=false \
+  --display_data=false \
+  --play_sounds=false
+```
+
+See [Panthera-HT_robot_lerobot/docs/README.md](Panthera-HT_robot_lerobot/docs/README.md) for detailed commands.
+
+### Before Open Sourcing
+
+- Do not commit local datasets, training outputs, or model weights.
+- Add `outputs/`, `Panthera-HT_lerobot_dataset/`, and model weight files to `.gitignore` before publishing.
+- The repository root currently has no standalone `LICENSE`; add one before release.
+- Keep upstream `lerobot/` changes minimal so future upstream syncs remain manageable.

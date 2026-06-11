@@ -5,7 +5,7 @@ import logging
 import time
 import threading
 import numpy as np
-import pinocchio as pin  # 机器人动力学库
+import pinocchio as pin
 
 from lerobot.teleoperators.config import TeleoperatorConfig
 from lerobot.teleoperators.teleoperator import Teleoperator
@@ -13,469 +13,417 @@ from lerobot.utils.errors import DeviceAlreadyConnectedError, DeviceNotConnected
 
 from .motors.panthera_motors_bus import PantheraMotorsBus
 
-# ============================== 全局配置 ==============================
-# 创建日志器，用于记录Panthera Leader遥操作器的运行日志
 logger = logging.getLogger(__name__)
 
-# ============================== 配置类 ==============================
-@TeleoperatorConfig.register_subclass("panthera_leader")  # 注册为新名字的遥操作器
+@TeleoperatorConfig.register_subclass("panthera_leader")
 @dataclass
 class PantheraLeaderConfig(TeleoperatorConfig):
     """
-    Panthera Leader遥操作器的配置类
-    
-    该类继承自TeleoperatorConfig，用于存储Panthera机械臂Leader端的所有配置参数
-    主要包括配置文件路径和摩擦补偿相关参数
-    """
-    # Panthera特定的配置文件路径（例如Leader.yaml），包含机器人运动学参数
-    param_path: str = "robot_param/Leader.yaml"
-    
-    # 摩擦补偿参数（SDK示例的默认值），按关节顺序排列
-    # Fc: 库仑摩擦系数，Fv: 粘性摩擦系数
-    fc: tuple = (0.20, 0.15, 0.15, 0.15, 0.04, 0.04)  # 库仑摩擦系数
-    fv: tuple = (0.06, 0.06, 0.06, 0.03, 0.02, 0.02)  # 粘性摩擦系数
-    vel_threshold: float = 0.02  # 速度阈值，用于判断是否应用库仑摩擦补偿
+    Configuration for the Panthera leader teleoperator.
 
-# ============================== 核心类 ==============================
+    Stores the Panthera leader arm configuration parameters.
+    Includes the parameter file path and friction compensation settings.
+    """
+
+    param_path: str = "robot_param/Leader.yaml"
+
+
+    fc: tuple = (0.20, 0.15, 0.15, 0.15, 0.04, 0.04)
+    fv: tuple = (0.06, 0.06, 0.06, 0.03, 0.02, 0.02)
+    vel_threshold: float = 0.02
+
 class PantheraLeader(Teleoperator):
     """
-    Panthera Leader遥操作器实现类
+    Implementation of the Panthera leader teleoperator.
 
-    该类实现了与Panthera机械臂Leader端的通信、状态获取和重力/摩擦补偿控制
-    主要功能包括：
-    1. 连接/断开Panthera电机总线
-    2. 实时获取关节位置信息
-    3. 后台线程进行重力和摩擦补偿
-    4. 夹爪状态管理（如果有）
+    Handles communication, state acquisition, and gravity/friction compensation for the leader arm.
+    Main responsibilities:
+    1. Connect and disconnect the Panthera motor bus
+    2. Read joint positions in real time
+    3. Run gravity and friction compensation in a background thread
+    4. Manage gripper state when present
     """
-    # 指定配置类和遥操作器名称
+
     config_class = PantheraLeaderConfig
     name = "panthera_leader"
 
     def __init__(self, config: PantheraLeaderConfig):
         """
-        初始化Panthera Leader遥操作器
-        
+        Initialize the Panthera leader teleoperator.
+
         Args:
-            config: PantheraLeaderConfig配置实例，包含参数文件路径和补偿参数
+            config: PantheraLeaderConfig instance with the parameter path and compensation settings
         """
-        super().__init__(config)  # 调用父类的初始化方法
+        super().__init__(config)
         self.config = config
 
-        # ============================== 配置文件路径处理 ==============================
-        # 解析配置文件路径，支持相对路径和绝对路径
         param_path = config.param_path
-        if not os.path.isabs(param_path):  # 如果不是绝对路径
-            if not os.path.exists(param_path):  # 如果相对路径不存在
-                # 尝试从Panthera SDK目录查找配置文件
-                # __file__ 为当前文件的路径
+        if not os.path.isabs(param_path):
+            if not os.path.exists(param_path):
+
                 curr_file = os.path.abspath(__file__)
-                # 向上 5 级：panthera_leader.py -> lerobot_robot_panthera -> src -> Panthera-HT_robot_lerobot -> Panthera-HT_lerobot -> 顶层目录
+
                 panthera_ht_lerobot = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(curr_file)))))
-                # 进入 Panthera-HT_SDK/panthera_python 目录
+
                 panthera_sdk_path = os.path.join(panthera_ht_lerobot, "Panthera-HT_SDK", "panthera_python", param_path)
-                logger.info(f"查找配置文件: {panthera_sdk_path}")
-                if os.path.exists(panthera_sdk_path):  # 如果路径存在，则使用它
+                logger.info(f"Looking for config file: {panthera_sdk_path}")
+                if os.path.exists(panthera_sdk_path):
                     param_path = panthera_sdk_path
-                    logger.info(f"找到配置文件: {param_path}")
+                    logger.info(f"Found config file: {param_path}")
                 else:
-                    logger.warning(f"配置文件不存在: {panthera_sdk_path}")
-        
-        # ============================== 电机总线初始化 ==============================
-        # 创建与Panthera电机的总线连接实例
+                    logger.warning(f"Config file not found: {panthera_sdk_path}")
+
+
         self.bus = PantheraMotorsBus(param_path)
 
-        # ============================== 关节名称加载 ==============================
-        # 从YAML配置文件加载关节名称列表
         self.joint_names = []
         try:
             with open(param_path, 'r', encoding='utf-8') as f:
-                robot_yaml = yaml.safe_load(f)  # 解析YAML配置文件
-                # 从kinematics节点获取joint_names，默认空列表
+                robot_yaml = yaml.safe_load(f)
+
                 self.joint_names = robot_yaml.get('kinematics', {}).get('joint_names', [])
         except Exception as e:
-            logger.error(f"加载机器人配置失败: {e}")  # 记录配置加载错误
-            
+            logger.error(f"Failed to load robot config: {e}")
+
         if not self.joint_names:
-            # 如果未找到关节名称，给出警告，后续会使用默认命名
-            logger.warning("未在配置中找到关节名称，默认使用motor_0..N")
 
-        # ============================== 预先添加夹爪 ==============================
-        # 在 action_features 被调用之前就添加夹爪，确保数据集特征包含夹爪
-        if len(self.joint_names) == 6:  # 如果只有 6 个关节，预先添加夹爪
+            logger.warning("No joint names found in config; using motor_0..N by default")
+
+        if len(self.joint_names) == 6:
             self.joint_names.append("gripper")
-            logger.info("预先添加夹爪到 joint_names，确保 action_features 包含夹爪")
+            logger.info("Pre-added gripper to joint_names so action_features include it")
 
-        # ============================== 映射关系初始化 ==============================
-        self.motor_map_inv = {}  # 电机名称到关节名称的反向映射 {joint_name: motor_name}
-        self.motor_map = {}      # 关节名称到电机名称的正向映射 {motor_name: joint_name}
-        
-        # ============================== 线程控制初始化 ==============================
-        self._thread = None               # 重力补偿后台线程实例
-        self._stop_event = threading.Event()  # 线程停止事件，用于优雅停止后台线程
-        self._latest_action = {}          # 存储最新的关节位置动作数据
-        self._action_lock = threading.Lock()  # 线程锁，保护_latest_action的读写
-        
-        # ============================== 补偿参数初始化 ==============================
-        # 将配置中的补偿参数转换为numpy数组，方便后续计算
-        self.fc = np.array(config.fc)             # 库仑摩擦系数数组
-        self.fv = np.array(config.fv)             # 粘性摩擦系数数组
-        self.vel_threshold = config.vel_threshold # 摩擦补偿速度阈值
+        self.motor_map_inv = {}
+        self.motor_map = {}
+
+
+        self._thread = None
+        self._stop_event = threading.Event()
+        self._latest_action = {}
+        self._action_lock = threading.Lock()
+
+
+        self.fc = np.array(config.fc)
+        self.fv = np.array(config.fv)
+        self.vel_threshold = config.vel_threshold
 
     @property
     def action_features(self):
         """
-        获取动作特征定义（属性方法）
-        
-        返回值定义了遥操作器可以输出的动作特征类型，这里主要是各关节的位置
-        格式: {特征名: 数据类型}
-        
+        Return the action feature definition.
+
+        The teleoperator outputs joint position features.
+        Format: {feature_name: dtype}
+
         Returns:
-            dict: 关节位置特征字典，例如 {"joint1.pos": float, "joint2.pos": float}
+            dict: Joint position features, for example {"joint1.pos": float, "joint2.pos": float}
         """
-        # 为每个关节创建pos特征，数据类型为float
+
         return {f"{name}.pos": float for name in self.joint_names}
 
     @property
     def feedback_features(self):
         """
-        获取反馈特征定义（属性方法）
-        
-        返回值定义了遥操作器可以接收的反馈特征类型，当前版本未实现力反馈
-        
+        Return the feedback feature definition.
+
+        No force feedback features are implemented in this version.
+
         Returns:
-            dict: 空字典，表示暂无反馈特征
+            dict: Empty mapping because feedback features are not exposed.
         """
-        # 目前没有力反馈的实现，返回空字典
+
         return {}
 
     @property
     def is_connected(self):
         """
-        检查设备连接状态（属性方法）
-        
+        Return whether the device is connected.
+
         Returns:
-            bool: True表示已连接，False表示未连接
+            bool: True if connected, otherwise False.
         """
-        # 代理调用总线的连接状态检查
+
         return self.bus.is_connected
 
     @property
     def is_calibrated(self):
         """
-        检查设备校准状态（属性方法）
-        
-        Panthera机械臂默认已完成校准，无需用户手动校准
-        
+        Return whether the device is calibrated.
+
+        Panthera arms are treated as pre-calibrated and do not require user calibration.
+
         Returns:
-            bool: 始终返回True
+            bool: Always True.
         """
-        # 默认认为机器人已经校准完成
+
         return True
 
     def connect(self, calibrate=True):
         """
-        连接Panthera Leader设备，初始化电机映射，并启动重力补偿线程
-        
-        该方法是设备使用的入口，会完成以下操作：
-        1. 检查连接状态，避免重复连接
-        2. 建立电机总线连接
-        3. 构建电机与关节的映射关系
-        4. 检测并处理夹爪电机
-        5. 启动重力补偿后台线程
-        
+        Connect the Panthera leader, initialize motor mappings, and start gravity compensation.
+
+        This method performs the following steps:
+        1. Check connection state to avoid duplicate connections
+        2. Connect the motor bus
+        3. Build motor-to-joint mappings
+        4. Detect and map the gripper motor
+        5. Start the gravity compensation background thread
+
         Args:
-            calibrate: 是否在校准后连接（兼容父类接口，实际无作用）
-        
+            calibrate: Kept for parent API compatibility; currently unused.
+
         Raises:
-            DeviceAlreadyConnectedError: 设备已连接时抛出该异常
+            DeviceAlreadyConnectedError: Raised when the device is already connected.
         """
-        # 检查是否已连接，避免重复连接
+
         if self.is_connected:
-            raise DeviceAlreadyConnectedError(f"{self} 已经连接")
-            
-        # ============================== 建立电机总线连接 ==============================
+            raise DeviceAlreadyConnectedError(f"{self} is already connected")
+
+        # ============================== Connect the motor bus ==============================
         self.bus.connect()
-        
-        # ============================== 构建电机-关节映射 ==============================
-        # 重置映射字典
-        self.motor_map_inv = {} 
-        self.motor_map = {} 
-        
-        # 为每个关节建立与电机的映射关系
+
+
+        self.motor_map_inv = {}
+        self.motor_map = {}
+
+
         for i, name in enumerate(self.joint_names):
-            if i < len(self.bus.motor_names):  # 确保不越界
-                m_name = self.bus.motor_names[i]  # 获取对应索引的电机名称
-                self.motor_map_inv[name] = m_name  # 关节名->电机名
-                self.motor_map[m_name] = name      # 电机名->关节名
-        
-        # ============================== 检测夹爪电机 ==============================
-        # 检查是否有额外的电机（通常是夹爪）
-        # 注意：夹爪已经在 __init__ 中预先添加到 joint_names 了，这里只需要建立映射
-        if len(self.bus.htr_motors) > 6:  # 如果电机数量超过 6 个（有夹爪）
-            gripper_name = "gripper"  # 夹爪默认名称
-            gripper_idx = 6  # 夹爪电机在数组中的索引（第 7 个电机，索引为 6）
+            if i < len(self.bus.motor_names):
+                m_name = self.bus.motor_names[i]
+                self.motor_map_inv[name] = m_name
+                self.motor_map[m_name] = name
+
+
+        if len(self.bus.htr_motors) > 6:
+            gripper_name = "gripper"
+            gripper_idx = 6
 
             if gripper_idx < len(self.bus.motor_names):
-                m_name = self.bus.motor_names[gripper_idx]  # 获取夹爪电机名称
-                logger.info(f"检测到夹爪电机 {m_name}，将其映射为'{gripper_name}'")
-                # 建立夹爪的映射关系（不需要再 append，因为 __init__ 中已经添加了）
+                m_name = self.bus.motor_names[gripper_idx]
+                logger.info(f"Detected gripper motor {m_name}, mapping it as '{gripper_name}'")
+
                 self.motor_map_inv[gripper_name] = m_name
                 self.motor_map[m_name] = gripper_name
 
-        # ============================== 启动补偿线程 ==============================
-        self._stop_event.clear()  # 清除停止事件（确保线程可以启动）
-        # 创建后台线程，daemon=True表示主线程退出时自动终止
-        self._thread = threading.Thread(target=self._control_loop, daemon=True)
-        self._thread.start()  # 启动线程
+        self._stop_event.clear()
 
-        logger.info(f"{self} 连接成功并启动了重力补偿线程。")
+        self._thread = threading.Thread(target=self._control_loop, daemon=True)
+        self._thread.start()
+
+        logger.info(f"{self} connected and started the gravity compensation thread.")
 
     def disconnect(self):
         """
-        断开与Panthera Leader设备的连接，并停止重力补偿线程
+        Disconnect the Panthera leader and stop the gravity compensation thread.
 
-        该方法会优雅地停止后台线程，然后断开电机总线连接，确保设备安全关闭
+        Stops the background thread before disconnecting the motor bus.
         """
-        # 如果未连接，直接返回
+
         if not self.is_connected:
             return
 
-        # 断开前先回零位
         try:
-            logger.info("Leader 断开连接前回零位...")
+            logger.info("Leader Moving to zero position before disconnecting...")
             self.move_to_zero_position(duration_s=5.0)
         except Exception as e:
-            logger.warning(f"Leader 回零位失败: {e}")
+            logger.warning(f"Leader failed to move to zero position: {e}")
 
-        # ============================== 停止后台线程 ==============================
         if self._thread:
-            self._stop_event.set()  # 设置停止事件，通知线程退出
-            # 等待线程退出，超时2秒（避免线程卡死）
-            self._thread.join(timeout=2.0)
-            self._thread = None  # 清空线程引用
+            self._stop_event.set()
 
-        # ============================== 断开总线连接 ==============================
+            self._thread.join(timeout=2.0)
+            self._thread = None
+
         self.bus.disconnect()
 
     def calibrate(self):
         """
-        校准设备（空实现）
-        
-        Panthera机械臂在出厂时已完成校准，用户无需手动校准
-        该方法仅为兼容父类接口而存在
+        Calibrate the device (no-op).
+
+        Panthera arms are factory-calibrated and do not require user calibration.
+        This method only exists for parent API compatibility.
         """
-        logger.info(f"{self} 不需要用户校准。")
+        logger.info(f"{self} does not require user calibration.")
         pass
 
     def configure(self):
         """
-        配置设备（空实现）
-        
-        预留的配置方法，当前版本暂无需要配置的参数
+        Configure the device (no-op).
+
+        Reserved for future options; no parameters are needed in this version.
         """
         pass
 
     def get_action(self):
         """
-        获取机器人的最新关节位置动作信息
-        
-        该方法是遥操作器的核心接口，返回最新的关节位置数据
-        优先返回后台线程更新的_latest_action，如果为空则同步读取
-        
+        Return the latest joint-position action from the robot.
+
+        This is the main teleoperator interface for joint position data.
+        Prefer the background-thread cache; fall back to a synchronous read if needed.
+
         Returns:
-            dict: 关节位置字典，例如 {"joint1.pos": 0.1, "joint2.pos": 0.2}
-        
+            dict: Joint position mapping, for example {"joint1.pos": 0.1, "joint2.pos": 0.2}.
+
         Raises:
-            DeviceNotConnectedError: 设备未连接时抛出该异常
+            DeviceNotConnectedError: Raised when the device is not connected.
         """
-        # 检查设备连接状态
+
         if not self.is_connected:
-            raise DeviceNotConnectedError(f"{self} 没有连接")
-            
-        # 使用线程锁保护共享数据的读取
+            raise DeviceNotConnectedError(f"{self} is not connected")
+
+
         with self._action_lock:
             if not self._latest_action:
-                # 如果线程还没有更新动作数据，尝试同步读取作为回退方案
+
                 try:
-                    # 同步读取所有电机的当前位置
+
                     motor_vals = self.bus.sync_read("Present_Position")
                     action_dict = {}
-                    # 转换电机位置到关节位置
+
                     for m_name, val in motor_vals.items():
                         if m_name in self.motor_map:
                             j_name = self.motor_map[m_name]
                             action_dict[f"{j_name}.pos"] = val
                     return action_dict
                 except Exception as e:
-                    # 读取失败时返回默认值（所有关节位置为0）
-                    logger.warning(f"同步读取电机位置失败，返回默认值: {e}")
+
+                    logger.warning(f"Synchronous motor position read failed; returning default values: {e}")
                     return {f"{name}.pos": 0.0 for name in self.joint_names}
-            
-            # 返回最新动作数据的副本（避免外部修改影响内部数据）
+
+
             return self._latest_action.copy()
 
     def send_feedback(self, feedback):
         """
-        发送反馈信号到设备（空实现）
-        
-        当前版本未实现力反馈功能，该方法仅为兼容父类接口
-        
+        Send feedback to the device (no-op).
+
+        Force feedback is not implemented; this method is kept for parent API compatibility.
+
         Args:
-            feedback: 反馈数据字典（未使用）
+            feedback: Feedback mapping, currently unused.
         """
         pass
 
     def _control_loop(self):
         """
-        重力和摩擦补偿的后台控制循环（内部方法）
+        Background gravity and friction compensation loop.
 
-        该方法在独立线程中运行，主要功能：
-        1. 以200Hz频率更新电机状态
-        2. 计算重力补偿和摩擦补偿力矩
-        3. 发送补偿力矩指令到电机，实现被动柔顺控制
-        4. 更新最新关节位置数据供get_action使用
-        5. 处理夹爪的补偿和控制
+        Runs in a background thread and performs:
+        1. Update motor state at 200 Hz
+        2. Compute gravity and friction compensation torques
+        3. Send compensation torque commands for passive compliant control
+        4. Update the latest joint positions for get_action
+        5. Handle gripper compensation and control
         """
-        logger.info("启动重力补偿循环...")
+        logger.info("Starting gravity compensation loop...")
 
-        # 获取机器人实例（来自电机总线）
         robot = self.bus.robot
 
-        # ============================== 预分配数组 ==============================
-        num_motors = robot.motor_count  # 获取电机总数
-        zero_vel = [0.0] * num_motors   # 零速度数组（清理时使用）
+        num_motors = robot.motor_count
+        zero_vel = [0.0] * num_motors
 
-        # ============================== 力矩限制配置 ==============================
-        # 各关节的力矩限制（根据Panthera机械臂特性设定）
-        # 顺序：基座关节 -> 末端关节，夹爪单独处理
         tau_limit_base = np.array([15.0, 30.0, 30.0, 15.0, 5.0, 5.0])
 
-        # ============================== 主循环 ==============================
-        # 循环直到收到停止事件
         while not self._stop_event.is_set():
             try:
-                # 1. 获取当前电机状态
-                vel = robot.get_current_vel()  # 获取关节速度（rad/s）
-                pos = robot.get_current_pos()  # 获取关节位置（rad）
 
-                # 2. 处理夹爪位置（如果有）
+                vel = robot.get_current_vel()
+                pos = robot.get_current_pos()
+
                 try:
-                    gripper_pos = robot.get_current_pos_gripper()  # 获取夹爪位置
-                    pos = np.append(pos, gripper_pos)  # 将夹爪位置添加到关节位置数组
+                    gripper_pos = robot.get_current_pos_gripper()
+                    pos = np.append(pos, gripper_pos)
                 except Exception as e:
-                    pass  # 无夹爪或获取失败时跳过
+                    pass
 
-                # 3. 更新最新动作数据（供get_action使用）
                 action = {}
                 for i, name in enumerate(self.joint_names):
-                    if i < len(pos):  # 确保不越界
-                        action[f"{name}.pos"] = pos[i]  # 存储关节位置
+                    if i < len(pos):
+                        action[f"{name}.pos"] = pos[i]
 
-                # 使用线程锁更新共享数据
                 with self._action_lock:
                     self._latest_action = action
 
-                # 4. 计算补偿力矩
                 try:
-                    # 4.1 计算重力补偿力矩（基于Pinocchio动力学计算）
+
                     tau_gravity = robot.get_Gravity()
 
-                    # 4.2 计算摩擦补偿力矩
                     tau_friction = robot.get_friction_compensation(
-                        vel=vel,                # 当前关节速度
-                        Fc=self.fc,             # 库仑摩擦系数
-                        Fv=self.fv,             # 粘性摩擦系数
-                        vel_threshold=self.vel_threshold  # 速度阈值
+                        vel=vel,
+                        Fc=self.fc,
+                        Fv=self.fv,
+                        vel_threshold=self.vel_threshold
                     )
 
-                    # 4.3 总补偿力矩 = 重力补偿 + 摩擦补偿
                     tau_total = tau_gravity + tau_friction
 
-                    # 4.4 应用力矩限制，防止过载
                     tau_limit = tau_limit_base
-                    # 如果电机数量超过基础关节数（包含夹爪），扩展力矩限制数组
+
                     if len(tau_total) > len(tau_limit):
-                        # 夹爪力矩限制设为5.0
+
                         tau_limit = np.append(tau_limit, [5.0] * (len(tau_total) - len(tau_limit)))
                     else:
-                        # 截断到实际电机数量
+
                         tau_limit = tau_limit[:len(tau_total)]
 
-                    # 将补偿力矩限制在安全范围内
                     tau_total = np.clip(tau_total, -tau_limit, tau_limit)
 
                 except Exception as e:
-                    # 补偿计算失败时，使用零力矩，避免设备异常
-                    logger.warning(f"补偿力矩计算失败，使用零力矩: {e}")
+
+                    logger.warning(f"Compensation torque calculation failed; using zero torque: {e}")
                     tau_total = np.zeros(num_motors)
 
-                # 5. 手动设置前6个关节的命令
-                # 用当前位置作为目标 + 位置刚度，防止重力补偿不足时下坠
-                # 参考从臂 kp/kd 取约一半，保持可拖动的同时能抵抗重力
                 hold_kp = [5.0, 10.0, 10.0, 8.0, 6.0, 0.5]
                 hold_kd = [0.05, 0.1, 0.1, 0.05, 0.03, 0.01]
                 for i in range(6):
                     cur_pos = pos[i] if i < len(pos) else 0.0
                     robot.Motors[i].pos_vel_tqe_kp_kd(cur_pos, 0.0, tau_total[i], hold_kp[i], hold_kd[i])
 
-                # ==================== 夹爪使用纯力矩模式，手感像弹簧 ====================
-                # 6. 手动设置夹爪命令 - 零刚度零阻尼，只有很小的回弹力矩
                 if num_motors > 6:
                     robot.Motors[6].pos_vel_tqe_kp_kd(1.6, 0.0, 0.0, 0.0, 0.0)
-                # ==================== 夹爪设置结束 ====================
 
-                # 7. 统一发送所有7个电机的命令
                 robot.motor_send_cmd()
 
-                # 8. 控制循环频率（200Hz = 5ms）
-                time.sleep(0.005) 
-                
+                time.sleep(0.005)
+
             except Exception as e:
-                # 捕获所有异常，确保后台线程不会崩溃
-                logger.error(f"控制循环出错: {e}")
-                # 出错时延长睡眠时间，减少错误日志刷屏
+
+                logger.error(f"Control loop error: {e}")
+
                 time.sleep(0.1)
-                
-        # ============================== 清理操作 ==============================
-        # 线程退出时，发送零力矩指令，确保设备安全
+
+
         try:
             zeros = [0.0] * num_motors
             robot.pos_vel_tqe_kp_kd(zeros, zeros, zeros, zeros, zeros)
-            # 重置夹爪控制为零力矩
+
             robot.gripper_control_MIT(0.0, 0.0, 0.0, 0.0, 0.0)
         except Exception as e:
-            logger.warning(f"清理操作失败: {e}")
+            logger.warning(f"Cleanup failed: {e}")
 
-    # ==================== 初始位置控制方法 ====================
     def move_to_initial_position(self, duration_s=5.0):
         """
-        平滑移动到固定的初始位置（零位抬起来一点）
-        使用位置速度模式（pos_vel_MAXtqe）
+        Move smoothly to the fixed initial position, slightly above zero.
+        Use position-velocity mode (pos_vel_MAXtqe).
 
         Args:
-            duration_s: 移动持续时间（秒），默认5秒
+            duration_s: Move duration in seconds; defaults to 5 seconds
         """
-        # 固定的初始位置
-        INITIAL_POSITION = [0.0, 1.57, 1.57, -1.57, 0.0, 0.0, 1.6]
 
-        logger.info(f"Leader 平滑移动到初始位置: {INITIAL_POSITION} (耗时 {duration_s}秒)")
+        INITIAL_POSITION = [1.57, 1.57, 1.57, -1.57, 0.0, 0.0, 1.6]
 
-        # ==================== 临时停止重力补偿线程 ====================
-        # 保存线程状态
+        logger.info(f"Leader moving smoothly to the initial position: {INITIAL_POSITION} (duration {duration_s}s)")
+
         was_running = self._thread is not None and self._thread.is_alive()
         if was_running:
-            logger.info("临时停止重力补偿线程以移动到初始位置")
+            logger.info("Temporarily stopping the gravity compensation thread to move to the initial position")
             self._stop_event.set()
             self._thread.join(timeout=2.0)
             self._stop_event.clear()
-        # ==================== 停止结束 ====================
 
-        # 获取当前位置
         robot = self.bus.robot
         start_pos = robot.get_current_pos()
 
-        # 扩展到包含夹爪
         if len(start_pos) < len(INITIAL_POSITION):
             try:
                 gripper_pos = robot.get_current_pos_gripper()
@@ -483,8 +431,7 @@ class PantheraLeader(Teleoperator):
             except:
                 start_pos = np.append(start_pos, 1.6)
 
-        # 平滑插值移动（位置速度模式 + 重力补偿）
-        steps = int(duration_s * 50)  # 50Hz，更平滑
+        steps = int(duration_s * 50)
         prev_pos = start_pos.copy()
         tau_limit_base = np.array([15.0, 30.0, 30.0, 15.0, 5.0, 5.0])
         kp = [20.0, 20.0, 20.0, 10.0, 5.0, 5.0]
@@ -501,7 +448,6 @@ class PantheraLeader(Teleoperator):
             target_vel = [(target_pos[j] - prev_pos[j]) / dt for j in range(len(target_pos))]
             prev_pos = target_pos.copy()
 
-            # 计算重力补偿
             try:
                 tau_gravity = robot.get_Gravity()
                 tau_limit = tau_limit_base[:len(tau_gravity)]
@@ -509,35 +455,31 @@ class PantheraLeader(Teleoperator):
             except:
                 tau_gravity = np.zeros(6)
 
-            # 前6个关节：位置速度模式 + 重力补偿
             for j in range(6):
                 tqe = tau_gravity[j] if j < len(tau_gravity) else 0.0
                 robot.Motors[j].pos_vel_tqe_kp_kd(target_pos[j], target_vel[j], tqe, kp[j], kd[j])
 
-            # 夹爪：零刚度零阻尼
             if len(target_pos) > 6:
                 robot.Motors[6].pos_vel_tqe_kp_kd(target_pos[6], 0.0, 0.0, 0.0, 0.0)
 
             robot.motor_send_cmd()
             time.sleep(0.02)
 
-        # ==================== 恢复重力补偿线程 ====================
         if was_running:
-            logger.info("已到达初始位置，重新启动重力补偿线程")
+            logger.info("Reached the initial position; restarting the gravity compensation thread")
             self._thread = threading.Thread(target=self._control_loop, daemon=True)
             self._thread.start()
         else:
-            logger.info("已到达初始位置")
-        # ==================== 恢复结束 ====================
+            logger.info("Reached the initial position")
 
     def get_initial_position(self):
         """
-        获取固定的初始位置
+        Return the fixed initial position.
 
         Returns:
-            dict: 初始位置的action字典
+            dict: Action mapping for the initial position.
         """
-        INITIAL_POSITION = [0.0, 1.57, 1.57, -1.57, 0.0, 0.0, 1.6]
+        INITIAL_POSITION = [1.57, 1.57, 1.57, -1.57, 0.0, 0.0, 1.6]
 
         action = {}
         for i, name in enumerate(self.joint_names):
@@ -548,28 +490,25 @@ class PantheraLeader(Teleoperator):
 
     def move_to_zero_position(self, duration_s=5.0):
         """
-        平滑移动到零位（所有关节归零）
+        Move smoothly to the zero position with all joints at zero.
 
         Args:
-            duration_s: 移动持续时间（秒），默认5秒
+            duration_s: Move duration in seconds; defaults to 5 seconds
         """
         ZERO_POSITION = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.6]
 
-        logger.info(f"Leader 平滑移动到零位: {ZERO_POSITION} (耗时 {duration_s}秒)")
+        logger.info(f"Leader moving smoothly to the zero position: {ZERO_POSITION} (duration {duration_s}s)")
 
-        # 临时停止重力补偿线程
         was_running = self._thread is not None and self._thread.is_alive()
         if was_running:
-            logger.info("临时停止重力补偿线程以移动到零位")
+            logger.info("Temporarily stopping the gravity compensation thread to move to the zero position")
             self._stop_event.set()
             self._thread.join(timeout=2.0)
             self._stop_event.clear()
 
-        # 获取当前位置
         robot = self.bus.robot
         start_pos = robot.get_current_pos()
 
-        # 扩展到包含夹爪
         if len(start_pos) < len(ZERO_POSITION):
             try:
                 gripper_pos = robot.get_current_pos_gripper()
@@ -577,7 +516,6 @@ class PantheraLeader(Teleoperator):
             except:
                 start_pos = np.append(start_pos, 1.6)
 
-        # 平滑插值移动
         steps = int(duration_s * 50)
         prev_pos = start_pos.copy()
         tau_limit_base = np.array([15.0, 30.0, 30.0, 15.0, 5.0, 5.0])
@@ -595,7 +533,6 @@ class PantheraLeader(Teleoperator):
             target_vel = [(target_pos[j] - prev_pos[j]) / dt for j in range(len(target_pos))]
             prev_pos = target_pos.copy()
 
-            # 计算重力补偿
             try:
                 tau_gravity = robot.get_Gravity()
                 tau_limit = tau_limit_base[:len(tau_gravity)]
@@ -603,27 +540,22 @@ class PantheraLeader(Teleoperator):
             except:
                 tau_gravity = np.zeros(6)
 
-            # 前6个关节：位置速度模式 + 重力补偿
             for j in range(6):
                 tqe = tau_gravity[j] if j < len(tau_gravity) else 0.0
                 robot.Motors[j].pos_vel_tqe_kp_kd(target_pos[j], target_vel[j], tqe, kp[j], kd[j])
 
-            # 夹爪：保持1.6位置
             if len(target_pos) > 6:
                 robot.Motors[6].pos_vel_tqe_kp_kd(target_pos[6], 0.0, 0.0, 4.0, 0.4)
 
             robot.motor_send_cmd()
             time.sleep(0.02)
 
-        # 更新 bus.target_positions
         self.bus.target_positions = np.array(ZERO_POSITION[:len(self.bus.target_positions)])
 
-        # 恢复重力补偿线程
         if was_running:
             self._thread = threading.Thread(target=self._control_loop, daemon=True)
             self._thread.start()
 
-        logger.info("Leader 已到达零位")
-    # ==================== 初始位置控制方法结束 ====================
+        logger.info("Leader reached the zero position")
 
-        logger.info("重力补偿循环停止。")
+        logger.info("Gravity compensation loop stopped.")

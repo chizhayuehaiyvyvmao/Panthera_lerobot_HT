@@ -151,6 +151,47 @@ class SO100Leader(Teleoperator):
         # TODO(rcadene, aliberts): Implement force feedback
         raise NotImplementedError
 
+    def move_to_initial_position(self, duration_s: float = 3.0):
+        if not self.is_connected:
+            raise DeviceNotConnectedError(f"{self} is not connected.")
+
+        initial_pos = {
+            "shoulder_pan": 0.0,
+            "shoulder_lift": -80.0,
+            "elbow_flex": -80.0,
+            "wrist_flex": 0.0,
+            "wrist_roll": 0.0,
+            "gripper": 0.0,
+        }
+
+        start_pos = self.bus.sync_read("Present_Position")
+        start_time = time.time()
+
+        while time.time() - start_time < duration_s:
+            t = (time.time() - start_time) / duration_s
+            pos = {k: start_pos[k] + (v - start_pos[k]) * t for k, v in initial_pos.items()}
+            self.bus.sync_write("Goal_Position", pos)
+            time.sleep(0.01)
+
+        self.bus.sync_write("Goal_Position", initial_pos)
+
+    def move_to_zero_position(self, duration_s: float = 3.0):
+        if not self.is_connected:
+            raise DeviceNotConnectedError(f"{self} is not connected.")
+
+        zero_pos = {k: 0.0 for k in ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper"]}
+
+        start_pos = self.bus.sync_read("Present_Position")
+        start_time = time.time()
+
+        while time.time() - start_time < duration_s:
+            t = (time.time() - start_time) / duration_s
+            pos = {k: start_pos[k] + (v - start_pos[k]) * t for k, v in zero_pos.items()}
+            self.bus.sync_write("Goal_Position", pos)
+            time.sleep(0.01)
+
+        self.bus.sync_write("Goal_Position", zero_pos)
+
     def disconnect(self) -> None:
         if not self.is_connected:
             DeviceNotConnectedError(f"{self} is not connected.")

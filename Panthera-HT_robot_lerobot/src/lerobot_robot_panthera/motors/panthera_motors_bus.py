@@ -30,11 +30,10 @@ try:
     # Setup path to import Panthera_lib
     # __file__ is the current file path
     curr_file = os.path.abspath(__file__)
-    # /home/sunteng/桌面/Panthera-HT_LeRobot/Panthera-HT_lerobot/Panthera-HT_robot_lerobot/src/lerobot_robot_panthera/motors/panthera_motors_bus.py
+
     # Go up 6 levels: panthera_motors_bus.py -> motors -> lerobot_robot_panthera -> src -> Panthera-HT_robot_lerobot -> Panthera-HT_lerobot -> Panthera-HT_LeRobot
     panthera_ht_lerobot = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(curr_file))))))
     scripts_path = os.path.join(panthera_ht_lerobot, "Panthera-HT_SDK", "panthera_python", "scripts")
-
 
     if scripts_path not in sys.path:
         sys.path.append(scripts_path)
@@ -55,18 +54,18 @@ class PantheraMotorsBus(MotorsBus):
         # We don't call super().__init__ because it requires specific arguments
         # and we manage our own state.
         # However, we must ensure we have attributes expected by consumers if any.
-        
+
         self.config_path = config_path
         self.robot = None
         self.htr_motors = []
         self.motor_names = []
         self._is_connected = False
-        
+
         # Buffer for writes
         self.target_positions = None
         self.target_velocities = None
         self.target_torques = None
-        
+
         # Mock self.motors to avoid crashes if accessed (though we override usage)
         self.motors = {}
         self.calibration = {}
@@ -86,7 +85,7 @@ class PantheraMotorsBus(MotorsBus):
              pass
 
         print(f"Connecting to Panthera Robot with config: {self.config_path}")
-        
+
         if Panthera is None:
              raise ImportError("Panthera class could not be imported.")
 
@@ -97,23 +96,23 @@ class PantheraMotorsBus(MotorsBus):
             raise RuntimeError(f"Failed to initialize Panthera robot: {e}")
 
         self.htr_motors = self.robot.get_motors()
-        
+
         if not self.htr_motors:
             raise RuntimeError("No motors found after connection.")
-            
+
         self.motor_names = [f"motor_{i}" for i in range(len(self.htr_motors))]
-        
+
         # Initialize buffers
         num_motors = len(self.htr_motors)
         self.target_positions = np.zeros(num_motors)
         self.target_velocities = np.zeros(num_motors)
         self.target_torques = np.zeros(num_motors)
-        
+
         # Initial read with delay to allow connection stabilization
         time.sleep(2.0)
         self.robot.send_get_motor_state_cmd()
         self.robot.motor_send_cmd()
-        
+
         self._is_connected = True
         logger.info(f"Connected to {num_motors} motors.")
 
@@ -133,7 +132,7 @@ class PantheraMotorsBus(MotorsBus):
             raise ValueError(f"Motor {motor_name} not found")
 
         state = self.htr_motors[motor_idx].get_current_motor_state()
-        
+
         if data_name == "Present_Position":
             return state.position
         elif data_name == "Present_Velocity":
@@ -148,14 +147,14 @@ class PantheraMotorsBus(MotorsBus):
             motor_idx = self.motor_names.index(motor_name)
         except ValueError:
             raise ValueError(f"Motor {motor_name} not found")
-            
+
         if data_name == "Goal_Position":
             self.target_positions[motor_idx] = value
         elif data_name == "Goal_Velocity":
             self.target_velocities[motor_idx] = value
         elif data_name == "Goal_Torque":
             self.target_torques[motor_idx] = value
-        
+
         pass
 
     def sync_read(self, data_name):
@@ -163,7 +162,7 @@ class PantheraMotorsBus(MotorsBus):
         Read data from all motors. Returns dict {motor_name: value}.
         """
         self.robot.send_get_motor_state_cmd()
-        
+
         values = {}
         for i, motor in enumerate(self.htr_motors):
             state = motor.get_current_motor_state()
@@ -176,7 +175,7 @@ class PantheraMotorsBus(MotorsBus):
             else:
                 val = 0.0
             values[self.motor_names[i]] = val
-        
+
         return values
 
     def sync_write(self, data_name, values):
@@ -199,13 +198,13 @@ class PantheraMotorsBus(MotorsBus):
             p = self.target_positions[i]
             v = self.target_velocities[i]
             t = self.target_torques[i]
-            
+
             if data_name == "Goal_Position":
                  if t == 0:
                      t = 20.0 # Default max torque
 
             self.htr_motors[i].pos_vel_MAXtqe(p, v, t)
-            
+
         self.robot.motor_send_cmd()
 
     # --- Abstract Method Implementations ---
@@ -234,7 +233,7 @@ class PantheraMotorsBus(MotorsBus):
     def enable_torque(self, motors=None, num_retry=0) -> None:
         # Override to avoid super()'s reliance on self.motors
         pass
-        
+
     @property
     def is_calibrated(self) -> bool:
         return True
@@ -247,7 +246,7 @@ class PantheraMotorsBus(MotorsBus):
 
     def _get_half_turn_homings(self, positions):
         return {}
-        
+
     def _encode_sign(self, data_name, ids_values):
         return ids_values
 

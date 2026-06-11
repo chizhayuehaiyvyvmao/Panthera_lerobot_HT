@@ -21,24 +21,23 @@ from lerobot.cameras.opencv.configuration_opencv import OpenCVCameraConfig
 from lerobot.utils.errors import DeviceAlreadyConnectedError, DeviceNotConnectedError
 from lerobot.robots.config import RobotConfig
 
-
 from .motors.panthera_motors_bus import PantheraMotorsBus
 
 logger = logging.getLogger(__name__)
 
 def default_cameras_factory() -> dict[str, CameraConfig]:
     """
-    智能配置 RealSense 相机：
-    - 检测到3个相机 → 双臂+顶部模式（left_wrist + right_wrist + top）
-    - 检测到2个D405 → 双臂模式（left_wrist + right_wrist）
-    - 检测到1个D405 → 单臂模式（wrist）
-    - 检测到1个D405 + 1个D435 → 单臂+顶部模式（wrist + top）
+    Configure RealSense cameras automatically:
+    - 3 cameras: dual-arm + top view mode (left_wrist + right_wrist + top)
+    - 2 D405 cameras: dual-arm mode (left_wrist + right_wrist)
+    - 1 D405 camera: single-arm mode (wrist)
+    - 1 D405 + 1 D435 camera: single-arm + top view mode (wrist + top)
 
-    相机序列号映射：
-    - D405 (352122273105) -> 右臂手腕
-    - D405 (352122272797) -> 左臂手腕
-    - D435I (408322072614) -> 顶部俯视
-    - D435 (335222076820) -> 侧视
+    Camera serial mapping:
+    - D405 (352122273105) -> right wrist
+    - D405 (352122272797) -> left wrist
+    - D435I (408322072614) -> top view
+    - D435 (335222076820) -> side view
     """
     try:
         available_cameras = RealSenseCamera.find_cameras()
@@ -48,13 +47,11 @@ def default_cameras_factory() -> dict[str, CameraConfig]:
             found_serials = [c["id"] for c in available_cameras]
             logger.info(f"Found RealSense cameras: {found_serials}")
 
-            # 已知相机序列号
-            d405_right = "352122273105"  # 右臂手腕
-            d405_left = "352122272797"   # 左臂手腕
-            d435_top = "408322072614"    # 顶部俯视
-            d435_side = "335222076820"   # 侧视
+            d405_right = "352122273105"  # right wrist
+            d405_left = "352122272797"   # left wrist
+            d435_top = "408322072614"    # top view
+            d435_side = "335222076820"   # side view
 
-            # 检测已连接的相机
             has_right = d405_right in found_serials
             has_left = d405_left in found_serials
             has_top = d435_top in found_serials
@@ -62,10 +59,9 @@ def default_cameras_factory() -> dict[str, CameraConfig]:
 
             camera_map = {}
 
-            # 根据检测到的相机组合决定配置模式
             if has_left and has_right and has_top and has_side:
-                # 双臂+顶部+侧视模式（4相机）
-                logger.info("检测到4个相机，配置为双臂+顶部+侧视模式")
+
+                logger.info("Detected 4 cameras; using dual-arm + top + side mode")
                 camera_map = {
                     d405_right: "right_wrist",
                     d405_left: "left_wrist",
@@ -73,31 +69,31 @@ def default_cameras_factory() -> dict[str, CameraConfig]:
                     d435_side: "side"
                 }
             elif has_left and has_right and has_top:
-                # 双臂+顶部模式
-                logger.info("检测到3个相机，配置为双臂+顶部模式")
+
+                logger.info("Detected 3 cameras; using dual-arm + top mode")
                 camera_map = {
                     d405_right: "right_wrist",
                     d405_left: "left_wrist",
                     d435_top: "top"
                 }
             elif has_left and has_right and has_side:
-                # 双臂+侧视模式
-                logger.info("检测到3个相机，配置为双臂+侧视模式")
+
+                logger.info("Detected 3 cameras; using dual-arm + side mode")
                 camera_map = {
                     d405_right: "right_wrist",
                     d405_left: "left_wrist",
                     d435_side: "side"
                 }
             elif has_left and has_right:
-                # 双臂模式
-                logger.info("检测到2个D405相机，配置为双臂模式")
+
+                logger.info("Detected 2 D405 cameras; using dual-arm mode")
                 camera_map = {
                     d405_right: "right_wrist",
                     d405_left: "left_wrist"
                 }
             elif (has_right or has_left) and has_top and has_side:
-                # 单臂+顶部+侧视模式
-                logger.info("检测到1个D405、1个D435I和1个D435，配置为单臂+顶部+侧视模式")
+
+                logger.info("Detected 1 D405, 1 D435I, and 1 D435 camera; using single-arm + top + side mode")
                 wrist_serial = d405_right if has_right else d405_left
                 camera_map = {
                     wrist_serial: "wrist",
@@ -105,43 +101,42 @@ def default_cameras_factory() -> dict[str, CameraConfig]:
                     d435_side: "side"
                 }
             elif (has_right or has_left) and has_top:
-                # 单臂+顶部模式
-                logger.info("检测到1个D405和1个D435，配置为单臂+顶部模式")
+
+                logger.info("Detected 1 D405 and 1 D435 camera; using single-arm + top mode")
                 wrist_serial = d405_right if has_right else d405_left
                 camera_map = {
                     wrist_serial: "wrist",
                     d435_top: "top"
                 }
             elif (has_right or has_left) and has_side:
-                # 单臂+侧视模式
-                logger.info("检测到1个D405和1个D435，配置为单臂+侧视模式")
+
+                logger.info("Detected 1 D405 and 1 D435 camera; using single-arm + side mode")
                 wrist_serial = d405_right if has_right else d405_left
                 camera_map = {
                     wrist_serial: "wrist",
                     d435_side: "side"
                 }
             elif has_right or has_left:
-                # 单臂模式
-                logger.info("检测到1个D405相机，配置为单臂模式")
+
+                logger.info("Detected 1 D405 camera; using single-arm mode")
                 wrist_serial = d405_right if has_right else d405_left
                 camera_map = {wrist_serial: "wrist"}
             elif has_top:
-                # 仅顶部相机
-                logger.info("仅检测到D435顶部相机")
+
+                logger.info("Detected only the D435 top-view camera")
                 camera_map = {d435_top: "top"}
             else:
-                # 没有检测到已知相机
-                logger.warning("未检测到已知的相机，使用第一个可用相机")
+
+                logger.warning("No known camera serials detected; using the first available camera")
                 if found_serials:
                     camera_map = {found_serials[0]: "wrist"}
 
-            # 配置检测到的相机
             for cam_info in available_cameras:
                 serial = cam_info["id"]
 
                 if serial in camera_map:
                     key = camera_map[serial]
-                    logger.info(f"配置相机 {key} (序列号: {serial})")
+                    logger.info(f"Configuring camera {key} (serial: {serial})")
 
                     cameras[key] = RealSenseCameraConfig(
                         serial_number_or_name=serial,
@@ -159,8 +154,7 @@ def default_cameras_factory() -> dict[str, CameraConfig]:
     except Exception as e:
         logger.warning(f"Failed to auto-detect RealSense cameras: {e}")
 
-    # Fallback：默认单臂配置
-    logger.info("使用默认单臂配置")
+    logger.info("Using default single-arm camera configuration")
     return {
         "wrist": RealSenseCameraConfig(
             serial_number_or_name="352122273105",
@@ -209,9 +203,9 @@ class PantheraFollower(Robot):
                      logger.info(f"Found config at: {param_path}")
                  else:
                      logger.warning(f"Config not found at: {panthera_sdk_path}")
-        
+
         self.bus = PantheraMotorsBus(param_path)
-        
+
         # Load config to determine features (joint names)
         self.joint_names = []
         try:
@@ -220,53 +214,48 @@ class PantheraFollower(Robot):
                 self.joint_names = robot_yaml.get('kinematics', {}).get('joint_names', [])
         except Exception as e:
             logger.error(f"Failed to load robot config from {param_path}: {e}")
-            
+
         if not self.joint_names:
              logger.warning("No joint names found in config, defaulting to motor_0..N if connected")
              pass
 
-        # ============================== 预先添加夹爪 ==============================
-        # 在 action_features 被调用之前就添加夹爪，确保数据集特征包含夹爪
-        if len(self.joint_names) == 6:  # 如果只有 6 个关节，预先添加夹爪
+        if len(self.joint_names) == 6:
             self.joint_names.append("gripper")
-            logger.info("预先添加夹爪到 joint_names，确保 action_features 包含夹爪")
+            logger.info("Pre-added gripper to joint_names so action_features include it")
 
         self.cameras = make_cameras_from_configs(config.cameras)
-        
-        self.motor_map_inv = {} 
-        self.motor_map = {} 
-        
+
+        self.motor_map_inv = {}
+        self.motor_map = {}
+
         # Initialize threading and state variables
         self._thread = None
         self._stop_event = threading.Event()
         self._obs_lock = threading.Lock()
         self._latest_motor_pos = None
         self._last_action_time = 0.0
-        
+
         # Friction compensation parameters (defaults matching Leader)
         self.fc = getattr(config, "fc", (0.2, 0.15, 0.15, 0.15, 0.04, 0.04))
         self.fv = getattr(config, "fv", (0.06, 0.06, 0.06, 0.03, 0.02, 0.02))
         self.vel_threshold = getattr(config, "vel_threshold", 0.02)
 
-        # ==================== 新增：示教模式标志 ====================
-        # 示教模式：机器人只有重力补偿，可以被手动移动用于数据采集
         self.teaching_mode = False
-        # ==================== 新增结束 ====================
 
     @property
     def _motors_ft(self):
         return {f"{name}.pos": float for name in self.joint_names}
-        
+
     @property
     def _cameras_ft(self):
          features = {}
          for cam_key, cam_config in self.config.cameras.items():
              features[cam_key] = (cam_config.height, cam_config.width, 3)
-             
+
              # Add depth feature if enabled (e.g. for RealSense)
              if getattr(cam_config, "use_depth", False):
                  features[f"{cam_key}_depth"] = (cam_config.height, cam_config.width,1)
-                 
+
          return features
 
     @property
@@ -276,39 +265,37 @@ class PantheraFollower(Robot):
     @property
     def action_features(self):
         return self._motors_ft
-        
+
     @property
     def is_connected(self):
         return self.bus.is_connected and all(cam.is_connected for cam in self.cameras.values())
-        
+
     def connect(self, calibrate=True):
         if self.is_connected:
             raise DeviceAlreadyConnectedError(f"{self} already connected")
-            
+
         self.bus.connect()
-        
+
         # Verify motor count matches joint names
         if len(self.bus.htr_motors) < len(self.joint_names):
              logger.warning(f"Found {len(self.bus.htr_motors)} motors, but expected {len(self.joint_names)} joints.")
-        
+
         # Map motor names (motor_0, ...) to joint names (joint1, ...)
         self.motor_map_inv = {}
         self.motor_map = {}
 
-        # 建立电机与关节的映射关系（包括夹爪）
         for i, name in enumerate(self.joint_names):
             if i < len(self.bus.motor_names):
                 m_name = self.bus.motor_names[i]
                 self.motor_map_inv[name] = m_name
                 self.motor_map[m_name] = name
-                logger.info(f"映射关节 '{name}' 到电机 '{m_name}'")
+                logger.info(f"Mapped joint '{name}' to motor '{m_name}'")
 
-        # 检查夹爪映射是否成功
         if "gripper" in self.joint_names:
             if "gripper" in self.motor_map_inv:
-                logger.info(f"夹爪映射成功: gripper -> {self.motor_map_inv['gripper']}")
+                logger.info(f"Gripper mapped successfully: gripper -> {self.motor_map_inv['gripper']}")
             else:
-                logger.warning("夹爪在 joint_names 中，但未能映射到电机")
+                logger.warning("Gripper exists in joint_names but could not be mapped to a motor")
 
         # Connect cameras with error handling
         try:
@@ -339,12 +326,11 @@ class PantheraFollower(Robot):
         if not self.is_connected:
             return
 
-        # 断开前先回零位
         try:
-            logger.info("断开连接前回零位...")
+            logger.info("Moving to zero position before disconnecting...")
             self.move_to_zero_position(duration_s=5.0)
         except Exception as e:
-            logger.warning(f"回零位失败: {e}")
+            logger.warning(f"Failed to move to zero position: {e}")
 
         # Stop thread
         if self._thread:
@@ -373,15 +359,15 @@ class PantheraFollower(Robot):
     def get_observation(self):
         if not self.is_connected:
             raise DeviceNotConnectedError(f"{self} is not connected.")
-            
+
         motor_vals = self.bus.sync_read("Present_Position")
-        
+
         obs_dict = {}
         for m_name, val in motor_vals.items():
             if m_name in self.motor_map:
                 j_name = self.motor_map[m_name]
                 obs_dict[f"{j_name}.pos"] = val
-                
+
         for cam_key, cam in self.cameras.items():
             # Retry logic for async_read
             max_retries = 3
@@ -399,9 +385,9 @@ class PantheraFollower(Robot):
                 except Exception as e:
                     logger.error(f"Error reading from {cam_key}: {e}")
                     raise e
-            
+
             obs_dict[cam_key] = frame
-            
+
             # Check for depth if using RealSense
             if isinstance(cam, RealSenseCamera) and getattr(cam, "use_depth", False):
                 try:
@@ -413,65 +399,56 @@ class PantheraFollower(Robot):
                     obs_dict[f"{cam_key}_depth"] = depth_map
                 except Exception as e:
                     logger.warning(f"Failed to read depth from {cam_key}: {e}")
-            
+
         return obs_dict
 
     def send_action(self, action):
         self._last_action_time = time.time()
 
-        # ==================== 新增：示教模式处理 ====================
-        # 如果是示教模式，只发送重力补偿，让机器人可以被手动移动
         if self.teaching_mode:
             robot = self.bus.robot
             all_motors = robot.Motors
             total_motors = len(all_motors)
 
             try:
-                # 获取当前位置
+
                 current_pos = robot.get_current_pos()
 
-                # 计算重力补偿力矩
                 tau_gravity = robot.get_Gravity()
                 tau_limit = np.array([15.0, 30.0, 30.0, 15.0, 5.0, 5.0])
 
-                # 处理维度不匹配
                 if len(tau_gravity) > len(tau_limit):
                     pad_width = len(tau_gravity) - len(tau_limit)
                     tau_limit = np.append(tau_limit, [5.0] * pad_width)
 
-                # 限制力矩
                 tau_arm = np.clip(tau_gravity, -tau_limit, tau_limit)
 
-                # 发送命令：保持当前位置，零速度，只有重力补偿，零刚度零阻尼
                 for i in range(min(len(tau_arm), total_motors)):
                     pos = current_pos[i] if i < len(current_pos) else 0.0
                     robot.Motors[i].pos_vel_tqe_kp_kd(
-                        pos,  # 保持当前位置
-                        0.0,  # 零速度
-                        tau_arm[i],  # 重力补偿力矩
-                        0.0,  # 零刚度（不抵抗外力）
-                        0.0   # 零阻尼
+                        pos,
+                        0.0,
+                        tau_arm[i],
+                        0.0,
+                        0.0
                     )
 
-                # 夹爪保持在1.6位置（使用很小的刚度，方便手动夹紧）
                 if total_motors > len(tau_arm):
-                    # 固定保持在1.6位置，但使用很小的刚度，方便手动夹取
+
                     gripper_target = 1.6
                     for i in range(len(tau_arm), total_motors):
                         robot.Motors[i].pos_vel_tqe_kp_kd(
-                            gripper_target,  # 固定1.6位置
-                            0.0, 0.0, 0.3, 0.05  # 降低刚度，更容易手动夹紧
+                            gripper_target,
+                            0.0, 0.0, 0.3, 0.05
                         )
 
                 robot.motor_send_cmd()
 
             except Exception as e:
-                logger.error(f"示教模式重力补偿失败: {e}")
+                logger.error(f"Teaching-mode gravity compensation failed: {e}")
 
             return action
-        # ==================== 新增结束 ====================
 
-        # 原有代码：正常控制模式
         # Prepare full motor command arrays
         robot = self.bus.robot
         all_motors = robot.Motors
@@ -513,7 +490,7 @@ class PantheraFollower(Robot):
 
         # Kp, Kd defaults (Arm + Gripper)
         # Added stiff gains for gripper at index 6
-        # Original values (保留备份):
+
         # kp_defaults = [10.0, 21.0, 21.0, 16.0, 13.0, 1.0, 4.0]
         # kd_defaults = [1.0, 2.0, 2.0, 0.9, 0.8, 0.1, 0.4]
         # Increased by ~10-15% for slightly more force:
@@ -602,7 +579,7 @@ class PantheraFollower(Robot):
                         hold_position = list(current_pos)
                         if len(hold_position) < total_motors:
                             hold_position.extend([0.0] * (total_motors - len(hold_position)))
-                        logger.info("进入位置保持模式，保持当前位置")
+                        logger.info("Entering position hold mode and holding the current pose")
 
                     target_vel = [0.0] * total_motors
 
@@ -651,7 +628,7 @@ class PantheraFollower(Robot):
                     # Reset hold position when actively controlled
                     if hold_position is not None:
                         hold_position = None
-                        logger.info("退出位置保持模式")
+                        logger.info("Leaving position hold mode")
 
                 # Sleep (200Hz)
                 time.sleep(0.005)
@@ -668,41 +645,34 @@ class PantheraFollower(Robot):
         except:
             pass
 
-    # ==================== 新增：初始位置控制方法 ====================
     def move_to_initial_position(self, duration_s=5.0):
         """
-        平滑移动到固定的初始位置（零位抬起来一点）
-        使用位置速度模式（pos_vel_MAXtqe）
+        Move smoothly to the fixed initial position, slightly above zero.
+        Use position-velocity mode (pos_vel_MAXtqe).
 
         Args:
-            duration_s: 移动持续时间（秒），默认5秒
+            duration_s: Move duration in seconds; defaults to 5 seconds
         """
-        # 固定的初始位置
-        INITIAL_POSITION = [0.0, 1.57, 1.57, -1.57, 0.0, 0.0, 1.6]
 
-        logger.info(f"平滑移动到初始位置: {INITIAL_POSITION} (耗时 {duration_s}秒)")
+        INITIAL_POSITION = [1.57, 1.57, 1.57, -1.57, 0.0, 0.0, 1.6]
 
-        # ==================== 临时禁用示教模式 ====================
+        logger.info(f"Moving smoothly to the initial position: {INITIAL_POSITION} (duration {duration_s}s)")
+
         was_teaching_mode = self.teaching_mode
         if was_teaching_mode:
             self.teaching_mode = False
-            logger.info("临时禁用示教模式以移动到初始位置")
-        # ==================== 禁用结束 ====================
+            logger.info("Temporarily disabling teaching mode to move to the initial position")
 
-        # ==================== 临时停止控制线程 ====================
         was_running = self._thread is not None and self._thread.is_alive()
         if was_running:
-            logger.info("临时停止控制线程以移动到初始位置")
+            logger.info("Temporarily stopping the control thread to move to the initial position")
             self._stop_event.set()
             self._thread.join(timeout=2.0)
             self._stop_event.clear()
-        # ==================== 停止结束 ====================
 
-        # 获取当前位置
         robot = self.bus.robot
         start_pos = robot.get_current_pos()
 
-        # 扩展到包含夹爪
         if len(start_pos) < len(INITIAL_POSITION):
             try:
                 gripper_pos = robot.get_current_pos_gripper()
@@ -710,9 +680,8 @@ class PantheraFollower(Robot):
             except:
                 start_pos = np.append(start_pos, 1.6)
 
-        # 平滑插值移动（使用位置速度模式）
-        steps = int(duration_s * 50)  # 50Hz，更平滑
-        prev_pos = start_pos.copy()  # 初始化 prev_pos
+        steps = int(duration_s * 50)
+        prev_pos = start_pos.copy()
 
         for i in range(steps):
             alpha = (i + 1) / steps
@@ -725,7 +694,6 @@ class PantheraFollower(Robot):
             target_vel = [(target_pos[j] - prev_pos[j]) / dt for j in range(len(target_pos))]
             prev_pos = target_pos.copy()
 
-            # 计算重力补偿
             try:
                 tau_gravity = robot.get_Gravity()
                 tau_limit = np.array([15.0, 30.0, 30.0, 15.0, 5.0, 5.0])[:len(tau_gravity)]
@@ -733,45 +701,38 @@ class PantheraFollower(Robot):
             except:
                 tau_gravity = np.zeros(6)
 
-            # 前6个关节：位置速度模式 + 重力补偿
             kp = [20.0, 20.0, 20.0, 10.0, 5.0, 5.0]
             kd = [2.0, 2.0, 2.0, 1.0, 0.5, 0.5]
             for j in range(6):
                 tqe = tau_gravity[j] if j < len(tau_gravity) else 0.0
                 robot.Motors[j].pos_vel_tqe_kp_kd(target_pos[j], target_vel[j], tqe, kp[j], kd[j])
 
-            # 夹爪：保持1.6位置，小刚度
             if len(target_pos) > 6:
                 robot.Motors[6].pos_vel_tqe_kp_kd(target_pos[6], 0.0, 0.0, 4.0, 0.4)
 
             robot.motor_send_cmd()
             time.sleep(0.02)
 
-        # 更新 bus.target_positions 为初始位置，避免下次 send_action 从旧位置跳动
         self.bus.target_positions = np.array(INITIAL_POSITION[:len(self.bus.target_positions)])
 
-        # ==================== 恢复控制线程 ====================
         if was_running:
             self._thread = threading.Thread(target=self._control_loop, daemon=True)
             self._thread.start()
-        # ==================== 恢复结束 ====================
 
-        # ==================== 恢复示教模式 ====================
         if was_teaching_mode:
             self.teaching_mode = True
-            logger.info("✓ 已到达初始位置，重新启用示教模式")
+            logger.info("[OK] Reached the initial position; teaching mode re-enabled")
         else:
-            logger.info("✓ 已到达初始位置")
-        # ==================== 恢复结束 ====================
+            logger.info("[OK] Reached the initial position")
 
     def get_initial_position(self):
         """
-        获取固定的初始位置
+        Return the fixed initial position.
 
         Returns:
-            dict: 初始位置的action字典
+            dict: Action mapping for the initial position.
         """
-        INITIAL_POSITION = [0.0, 1.57, 1.57, -1.57, 0.0, 0.0, 1.6]
+        INITIAL_POSITION = [1.57, 1.57, 1.57, -1.57, 0.0, 0.0, 1.6]
 
         action = {}
         for i, name in enumerate(self.joint_names):
@@ -782,34 +743,30 @@ class PantheraFollower(Robot):
 
     def move_to_zero_position(self, duration_s=5.0):
         """
-        平滑移动到零位（所有关节归零）
+        Move smoothly to the zero position with all joints at zero.
 
         Args:
-            duration_s: 移动持续时间（秒），默认5秒
+            duration_s: Move duration in seconds; defaults to 5 seconds
         """
         ZERO_POSITION = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.6]
 
-        logger.info(f"平滑移动到零位: {ZERO_POSITION} (耗时 {duration_s}秒)")
+        logger.info(f"Moving smoothly to the zero position: {ZERO_POSITION} (duration {duration_s}s)")
 
-        # 临时禁用示教模式
         was_teaching_mode = self.teaching_mode
         if was_teaching_mode:
             self.teaching_mode = False
-            logger.info("临时禁用示教模式以移动到零位")
+            logger.info("Temporarily disabling teaching mode to move to the zero position")
 
-        # 临时停止控制线程
         was_running = self._thread is not None and self._thread.is_alive()
         if was_running:
-            logger.info("临时停止控制线程以移动到零位")
+            logger.info("Temporarily stopping the control thread to move to the zero position")
             self._stop_event.set()
             self._thread.join(timeout=2.0)
             self._stop_event.clear()
 
-        # 获取当前位置
         robot = self.bus.robot
         start_pos = robot.get_current_pos()
 
-        # 扩展到包含夹爪
         if len(start_pos) < len(ZERO_POSITION):
             try:
                 gripper_pos = robot.get_current_pos_gripper()
@@ -817,7 +774,6 @@ class PantheraFollower(Robot):
             except:
                 start_pos = np.append(start_pos, 1.6)
 
-        # 平滑插值移动
         steps = int(duration_s * 50)
         prev_pos = start_pos.copy()
 
@@ -832,7 +788,6 @@ class PantheraFollower(Robot):
             target_vel = [(target_pos[j] - prev_pos[j]) / dt for j in range(len(target_pos))]
             prev_pos = target_pos.copy()
 
-            # 计算重力补偿
             try:
                 tau_gravity = robot.get_Gravity()
                 tau_limit = np.array([15.0, 30.0, 30.0, 15.0, 5.0, 5.0])[:len(tau_gravity)]
@@ -840,50 +795,43 @@ class PantheraFollower(Robot):
             except:
                 tau_gravity = np.zeros(6)
 
-            # 前6个关节：位置速度模式 + 重力补偿
             kp = [20.0, 20.0, 20.0, 10.0, 5.0, 5.0]
             kd = [2.0, 2.0, 2.0, 1.0, 0.5, 0.5]
             for j in range(6):
                 tqe = tau_gravity[j] if j < len(tau_gravity) else 0.0
                 robot.Motors[j].pos_vel_tqe_kp_kd(target_pos[j], target_vel[j], tqe, kp[j], kd[j])
 
-            # 夹爪：保持1.6位置，小刚度
             if len(target_pos) > 6:
                 robot.Motors[6].pos_vel_tqe_kp_kd(target_pos[6], 0.0, 0.0, 4.0, 0.4)
 
             robot.motor_send_cmd()
             time.sleep(0.02)
 
-        # 更新 bus.target_positions
         self.bus.target_positions = np.array(ZERO_POSITION[:len(self.bus.target_positions)])
 
-        # 恢复控制线程
         if was_running:
             self._thread = threading.Thread(target=self._control_loop, daemon=True)
             self._thread.start()
 
-        # 恢复示教模式
         if was_teaching_mode:
             self.teaching_mode = True
-            logger.info("✓ 已到达零位，重新启用示教模式")
+            logger.info("[OK] Reached the zero position; teaching mode re-enabled")
         else:
-            logger.info("✓ 已到达零位")
-    # ==================== 新增结束 ====================
+            logger.info("[OK] Reached the zero position")
 
-    # ==================== 新增：示教模式控制方法 ====================
     def enable_teaching_mode(self):
         """
-        启用示教模式：机器人只有重力补偿，可以被手动移动
-        用于手动示教数据采集
+        Enable teaching mode: only gravity compensation is applied, so the robot can be moved manually.
+        Used for manual demonstration data collection.
         """
         self.teaching_mode = True
-        logger.info("✓ 示教模式已启用：机器人可以被手动移动")
+        logger.info("[OK] Teaching mode enabled: the robot can be moved manually")
 
     def disable_teaching_mode(self):
         """
-        禁用示教模式：恢复正常的 PD 控制模式
+        Disable teaching mode and restore normal PD control.
         """
         self.teaching_mode = False
-        logger.info("✓ 示教模式已禁用：恢复正常控制")
-    # ==================== 新增结束 ====================
+        logger.info("[OK] Teaching mode disabled: normal control restored")
+
         logger.info("Gravity compensation loop stopped.")
